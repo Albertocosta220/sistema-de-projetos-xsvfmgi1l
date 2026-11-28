@@ -334,6 +334,68 @@ export interface DadosEmpresaStore {
   ultimoNSU: number
   /** Competência ativa (YYYY-MM) definida pela última importação — persistida por empresa. */
   competenciaAtiva?: string
+
   /** Regras de desqualificação para inventário (CNPJ emitente + cProd do fornecedor). */
   regrasDesqualificacao: RegraDesqualificacao[]
+  /** Ajustes de inventário "de duas pontas" (baixa na origem + entrada no destino). */
+  ajustesInventario: AjusteInventario[]
+}
+
+// ===== Ajuste de Inventário — De-Para de Duas Pontas =====
+
+export type StatusAjusteInventario = 'ATIVO' | 'ESTORNADO'
+
+export type TipoLancamentoAjuste = 'ENTRADA' | 'SAIDA'
+
+/** Lançamento do ajuste no Kardex (uma ponta do ajuste): SAIDA na conta
+ * 3.3.9.01 (baixa na origem) ou ENTRADA na conta 3.3.9.02 (entrada no destino). */
+export interface LancamentoAjuste {
+  id: string
+  produtoId: string // codigoInventario do produto
+  conta: '3.3.9.01' | '3.3.9.02'
+  tipo: TipoLancamentoAjuste
+  quantidade: number
+  custoUnitario: number
+  valorTotal: number
+  ajusteId: string
+  data: string
+}
+
+/** Cabeçalho do ajuste em duas pontas — 2 lançamentos no Kardex (mesmo
+ * cabeçalho: data/historico), partida dobrada nas contas 3.3.9.01/3.3.9.02. */
+export interface AjusteInventario {
+  id: string
+  empresaId: string
+  data: string // YYYY-MM-DD
+  competencia: string // YYYY-MM
+  motivo: string
+  descricao: string
+  status: StatusAjusteInventario
+  codigoOrigem: string
+  descricaoOrigem: string
+  codigoDestino: string
+  descricaoDestino: string
+  quantidade: number
+  custoUnitario: number
+  valorTotal: number
+  lancamentos: LancamentoAjuste[]
+  criadoPor?: string
+  criadoEm: string
+  estornadoEm?: string
+  estornadoPor?: string
+}
+
+/** Uma ponta do razonete em T (débito ou crédito). */
+export interface LancamentoPartida {
+  id: string
+  ajusteId: string
+  data: string
+  competencia: string
+  contaCodigo: string
+  contaNome: string
+  debito: number
+  credito: number
+  valor: number
+  historico: string
+  estorno: boolean
 }
