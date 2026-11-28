@@ -355,6 +355,8 @@ function reconstruirLista(m: MapeamentoColecao, registros: any[]): string {
 }
 
 let hidratada = false
+/** Promessa da hidratação em curso — chamadas concorrentes esperam a mesma. */
+let promessaHidratacao: Promise<void> | null = null
 
 /**
  * Carrega o estado do PocketBase para o cache. Depois:
@@ -362,7 +364,17 @@ let hidratada = false
  *   (migração one-shot do localStorage existente; nada é apagado localmente);
  * - se falhou a rede → mantém o espelho local (o app funciona como antes).
  */
-export async function hidratar(): Promise<void> {
+export function hidratar(): Promise<void> {
+  if (hidratada) return Promise.resolve()
+  if (!promessaHidratacao) {
+    promessaHidratacao = executarHidratacao().finally(() => {
+      promessaHidratacao = null
+    })
+  }
+  return promessaHidratacao
+}
+
+async function executarHidratacao(): Promise<void> {
   iniciarMem()
   if (hidratada) return
   hidratada = true

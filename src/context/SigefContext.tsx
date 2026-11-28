@@ -7,6 +7,7 @@ import React, {
   useTransition,
 } from 'react'
 import {
+  AjusteInventario,
   BackupHistorico,
   CompetenciaFechamento,
   ConsultaDFeSefaz,
@@ -46,6 +47,7 @@ import {
 } from '@/services/limpezaSeeds'
 import { limparDuplicadosOneShot } from '@/services/limpezaDuplicados'
 import { calcularItensInventario, reprocessarKardexCronologico } from '@/services/kardexEngine'
+import { saldoAtualProduto, validarAjuste } from '@/services/ajusteInventarioService'
 import { parseNFeXml } from '@/services/nfeXmlParser'
 import { consultarDFeSimulado } from '@/services/sefazDfeSimulator'
 import { useAuth } from '@/context/AuthContext'
@@ -76,6 +78,17 @@ interface SigefContextType {
   deParaList: DeParaVigente[]
   documentos: DocumentoFiscal[]
   kardex: MovimentoKardex[]
+  /** Ajustes de inventário em duas pontas (baixa na origem + entrada no destino). */
+  ajustes: AjusteInventario[]
+  criarAjuste: (dados: {
+    data: string
+    codigoOrigem: string
+    codigoDestino: string
+    quantidade: number
+    motivo: string
+  }) => { ok: boolean; mensagem: string }
+  estornarAjuste: (ajusteId: string) => void
+  excluirAjuste: (ajusteId: string) => void
   fechamentos: CompetenciaFechamento[]
   ocorrencias: OcorrenciaAuditoria[]
   consultasDFe: ConsultaDFeSefaz[]
@@ -186,6 +199,29 @@ function competenciaDoPeriodo(
     .filter(Boolean)
     .sort()
   return datas.length ? datas[datas.length - 1].slice(0, 7) : undefined
+}
+
+/** Ajustes ATIVOS mapeados em DUAS entradas cada para o motor do Kardex:
+ * baixa na origem (quantidadeAjuste negativo) + entrada no destino (positivo),
+ * mesmo cabeçalho (data/motivo). Ajustes ESTORNADOS/EXCLUÍDOS ficam de fora —
+ * o recálculo cronológico reverte os saldos automaticamente. */
+function mapearAjustesParaKardex(ajustes: AjusteInventario[] | undefined) {
+  return (ajustes || [])
+    .filter((a) => a.status === 'ATIVO')
+    .flatMap((a) => [
+      {
+        dataMovimento: `${a.data}T12:00:00`,
+        codigoInventario: a.codigoOrigem,
+        quantidadeAjuste: -a.quantidade,
+        motivo: a.motivo,
+      },
+      {
+        dataMovimento: `${a.data}T12:00:00`,
+        codigoInventario: a.codigoDestino,
+        quantidadeAjuste: a.quantidade,
+        motivo: a.motivo,
+      },
+    ])
 }
 
 // Produção: remove uma única vez os dados de exemplo da v0.x antes de qualquer leitura.
@@ -351,7 +387,7 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       produtosAtuais,
       documentosAtuais,
       deParaAtuais,
-      [],
+      mapearAjustesParaKardex(store.ajustesInventario),
       store.regrasDesqualificacao,
     )
     atualizarStore({
@@ -478,7 +514,7 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       store.produtos,
       store.documentos,
       deParaFinal,
-      [],
+      mapearAjustesParaKardex(store.ajustesInventario),
       store.regrasDesqualificacao,
     )
     atualizarStore({
@@ -595,7 +631,7 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       store.produtos,
       todosDocumentos,
       store.dePara,
-      [],
+      mapearAjustesParaKardex(store.ajustesInventario),
       store.regrasDesqualificacao,
     )
 
@@ -738,7 +774,7 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       store.produtos,
       documentosMarcados,
       store.dePara,
-      [],
+      mapearAjustesParaKardex(store.ajustesInventario),
       novasRegras,
     )
 
@@ -815,7 +851,7 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       store.produtos,
       documentosMarcados,
       store.dePara,
-      [],
+      mapearAjustesParaKardex(store.ajustesInventario),
       restantes,
     )
 
@@ -933,7 +969,7 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       novosProdutos,
       store.documentos,
       store.dePara,
-      [],
+      mapearAjustesParaKardex(store.ajustesInventario),
       store.regrasDesqualificacao,
     )
 
@@ -1121,7 +1157,7 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       store.produtos,
       store.documentos,
       store.dePara,
-      ajustesParaKardex,
+      [...mapearAjustesParaKardex(store.ajustesInventario), ...ajustesParaKardex],
       store.regrasDesqualificacao,
     )
 
@@ -1163,6 +1199,170 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Auditoria — usa o usuário logado para gravar resolvidoPor (AuthProvider envolve o SigefProvider)
   const { usuarioAtual } = useAuth()
+
+  // ============ Ajuste de Inventário — De-Para de Duas Pontas ============
+
+  /**
+   * Cria o ajuste em duas pontas: valida (origem ≠ destino, quantidade > 0,
+   * saldo e custo médio na origem — regra A03), captura o custo médio REAL do
+   * Kardex da origem e recalcula o Kardex com as duas pontas do ajuste ATIVO
+   * (saída na origem + entrada no destino, mesmo cabeçalho).
+   */
+  const criarAjuste = (dados: {
+    data: string
+    codigoOrigem: string
+    codigoDestino: string
+    quantidade: number
+    motivo: string
+  }): { ok: boolean; mensagem: string } => {
+    const produtoOrigem = store.produtos.find((p) => p.codigoInventario === dados.codigoOrigem)
+    const produtoDestino = store.produtos.find((p) => p.codigoInventario === dados.codigoDestino)
+    const saldoOrigem = saldoAtualProduto(store.kardex, dados.codigoOrigem)
+
+    const validacao = validarAjuste({
+      codigoOrigem: dados.codigoOrigem,
+      codigoDestino: dados.codigoDestino,
+      quantidade: dados.quantidade,
+      saldoOrigem,
+    })
+    if (!validacao.ok) {
+      toast.error(validacao.motivo)
+      return { ok: false, mensagem: validacao.motivo }
+    }
+
+    const custoUnitario = saldoOrigem.custoMedio
+    const valorTotal = custoUnitario * dados.quantidade
+    const competencia = (dados.data || '').slice(0, 7) || competenciaAtiva
+    const agora = new Date().toISOString()
+    const nomeAutor = usuarioAtual?.nome ?? usuarioAtual?.login ?? '—'
+    const id = `ajuste-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`
+
+    const novoAjuste: AjusteInventario = {
+      id,
+      empresaId: empresaAtiva.id,
+      data: dados.data,
+      competencia,
+      motivo: (dados.motivo || '').trim() || 'Ajuste de inventário em duas pontas',
+      descricao: `Transferência de ${dados.quantidade} ${produtoOrigem?.unidade || ''} de ${dados.codigoOrigem} para ${dados.codigoDestino}`,
+      status: 'ATIVO',
+      codigoOrigem: dados.codigoOrigem,
+      descricaoOrigem: produtoOrigem?.descricao || dados.codigoOrigem,
+      codigoDestino: dados.codigoDestino,
+      descricaoDestino: produtoDestino?.descricao || dados.codigoDestino,
+      quantidade: dados.quantidade,
+      custoUnitario,
+      valorTotal,
+      lancamentos: [
+        {
+          id: `${id}-saida`,
+          produtoId: dados.codigoOrigem,
+          conta: '3.3.9.01',
+          tipo: 'SAIDA',
+          quantidade: dados.quantidade,
+          custoUnitario,
+          valorTotal,
+          ajusteId: id,
+          data: dados.data,
+        },
+        {
+          id: `${id}-entrada`,
+          produtoId: dados.codigoDestino,
+          conta: '3.3.9.02',
+          tipo: 'ENTRADA',
+          quantidade: dados.quantidade,
+          custoUnitario,
+          valorTotal,
+          ajusteId: id,
+          data: dados.data,
+        },
+      ],
+      criadoPor: nomeAutor,
+      criadoEm: agora,
+    }
+
+    const novosAjustes = [...(store.ajustesInventario || []), novoAjuste]
+    const resultado = reprocessarKardexCronologico(
+      store.produtos,
+      store.documentos,
+      store.dePara,
+      mapearAjustesParaKardex(novosAjustes),
+      store.regrasDesqualificacao,
+    )
+    atualizarStore({
+      ajustesInventario: novosAjustes,
+      kardex: resultado.kardex,
+      ocorrencias: resultado.ocorrencias,
+    })
+
+    const msg = `Ajuste criado: saída de ${dados.quantidade} em ${dados.codigoOrigem} e entrada em ${dados.codigoDestino} (R$ ${valorTotal.toFixed(2)}) lançadas no Kardex.`
+    toast.success(msg)
+    return { ok: true, mensagem: msg }
+  }
+
+  /**
+   * Estorna: marca o ajuste como ESTORNADO e recalcula o Kardex SEM ele —
+   * como só os ATIVOS entram no motor, os lançamentos das duas pontas
+   * desaparecem (saldos revertidos cronologicamente).
+   */
+  const estornarAjuste = (ajusteId: string) => {
+    const ajuste = (store.ajustesInventario || []).find((a) => a.id === ajusteId)
+    if (!ajuste) return
+    if (ajuste.status !== 'ATIVO') {
+      toast.info('Este ajuste já está estornado.')
+      return
+    }
+    const nomeAutor = usuarioAtual?.nome ?? usuarioAtual?.login ?? '—'
+    const novosAjustes = (store.ajustesInventario || []).map((a) =>
+      a.id === ajusteId
+        ? {
+            ...a,
+            status: 'ESTORNADO' as const,
+            estornadoEm: new Date().toISOString(),
+            estornadoPor: nomeAutor,
+          }
+        : a,
+    )
+    const resultado = reprocessarKardexCronologico(
+      store.produtos,
+      store.documentos,
+      store.dePara,
+      mapearAjustesParaKardex(novosAjustes),
+      store.regrasDesqualificacao,
+    )
+    atualizarStore({
+      ajustesInventario: novosAjustes,
+      kardex: resultado.kardex,
+      ocorrencias: resultado.ocorrencias,
+    })
+    toast.success(
+      `Ajuste estornado: os lançamentos de ${ajuste.codigoOrigem} e ${ajuste.codigoDestino} foram revertidos no Kardex.`,
+    )
+  }
+
+  /** Exclui definitivamente: remove o ajuste da store e recalcula o Kardex sem ele. */
+  const excluirAjuste = (ajusteId: string) => {
+    const ajuste = (store.ajustesInventario || []).find((a) => a.id === ajusteId)
+    const novosAjustes = (store.ajustesInventario || []).filter((a) => a.id !== ajusteId)
+    if (novosAjustes.length === (store.ajustesInventario || []).length) return
+    const resultado = reprocessarKardexCronologico(
+      store.produtos,
+      store.documentos,
+      store.dePara,
+      mapearAjustesParaKardex(novosAjustes),
+      store.regrasDesqualificacao,
+    )
+    atualizarStore({
+      ajustesInventario: novosAjustes,
+      kardex: resultado.kardex,
+      ocorrencias: resultado.ocorrencias,
+    })
+    toast.info(
+      ajuste
+        ? `Ajuste de ${ajuste.codigoOrigem} → ${ajuste.codigoDestino} excluído e Kardex recalculado.`
+        : 'Ajuste excluído e Kardex recalculado.',
+    )
+  }
+
   const reprocessarOcorrencia = (_ocorrenciaId: string) => {
     recalcularKardex(store.produtos, store.documentos, store.dePara)
     toast.success('Régua reprocessada e verificada contra os registros atuais.')
@@ -1224,7 +1424,7 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         store.produtos,
         todosDocs,
         store.dePara,
-        [],
+        mapearAjustesParaKardex(store.ajustesInventario),
         store.regrasDesqualificacao,
       )
 
@@ -1350,6 +1550,10 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         deParaList: store.dePara,
         documentos: documentosComRegras,
         kardex: store.kardex,
+        ajustes: store.ajustesInventario || [],
+        criarAjuste,
+        estornarAjuste,
+        excluirAjuste,
         regrasDesqualificacao: store.regrasDesqualificacao,
         desqualificarNota,
         marcarNaoControlaEstoque,

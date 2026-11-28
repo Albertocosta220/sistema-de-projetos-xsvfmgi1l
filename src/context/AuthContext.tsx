@@ -16,6 +16,7 @@ import {
   existeAdministrador,
   cadastrarAdministrador,
 } from '@/services/authService'
+import { hidratar } from '@/services/bancoService'
 import type { Sessao, Usuario, Perfil } from '@/types/usuario'
 import { TODAS_PERMISSOES } from '@/types/usuario'
 
@@ -121,6 +122,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let ativo = true
+
+    /** Valida a sessão salva contra a lista de usuários informada. */
+    const validarSessao = (listaUsuarios: Usuario[]) => {
+      const atual = carregarSessao()
+      if (!atual) return
+      if (listaUsuarios.some((u) => u.id === atual.usuarioId && u.ativo)) {
+        setSessao(atual)
+      } else {
+        limparSessao()
+      }
+    }
+
     const carregar = async () => {
       try {
         const perfisGarantidos = garantirPerfisPadrao()
@@ -131,11 +144,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPerfis(perfisGarantidos)
         setUsuarios(listaUsuarios)
         setExisteAdmin(existeAdministrador())
+
         const atual = carregarSessao()
-        if (atual && listaUsuarios.some((u) => u.id === atual.usuarioId && u.ativo)) {
-          setSessao(atual)
-        } else if (atual) {
-          limparSessao()
+        if (atual && listaUsuarios.length === 0) {
+          // Espelho local vazio AINDA: a hidratação do PocketBase pode não ter
+          // terminado (F5 com banco remoto). NÃO limpa a sessão agora —
+          // revalida quando a hidratação concluir; só então limpa se inválida.
+          try {
+            await hidratar()
+            if (!ativo) return
+            const usuariosHidratados = carregarUsuarios().filter(
+              (u): u is Usuario => !!u && typeof u === 'object' && !!u.id,
+            )
+            setPerfis(garantirPerfisPadrao())
+            setUsuarios(usuariosHidratados)
+            setExisteAdmin(existeAdministrador())
+            validarSessao(usuariosHidratados)
+          } catch (e) {
+            // Banco indisponível: mantém o espelho local; sem lista não há como
+            // validar, e a sessão NÃO é descartada (usuário continua logado).
+            console.warn('[SIGEF] hidratação indisponível ao validar sessão:', e)
+            setSessao(atual)
+          }
+        } else {
+          validarSessao(listaUsuarios)
         }
       } catch (e) {
         // Dado corrompido NUNCA derruba o boot: estado limpo e /login normal.

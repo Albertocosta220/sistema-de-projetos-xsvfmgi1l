@@ -2,7 +2,7 @@
 // Partidas dobradas em razonete em T sobre as contas 3.3.9.01 (Débito) e
 // 3.3.9.02 (Crédito), saldo/custo lidos do Kardex REAL e relatório de
 // inventário do mês (entradas, saídas, ajustes e saldo final por produto).
-import { AjusteInventario, MovimentoKardex, Produto } from '@/types/sigef'
+import { AjusteInventario, LancamentoPartida, MovimentoKardex, Produto } from '@/types/sigef'
 
 export const CONTA_AJUSTE_DEBITO = {
   codigo: '3.3.9.01',

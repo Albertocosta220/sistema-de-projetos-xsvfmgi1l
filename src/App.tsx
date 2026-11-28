@@ -13,6 +13,7 @@ import ProdutosPage from '@/pages/ProdutosPage'
 import KardexPage from '@/pages/KardexPage'
 import InventarioPage from '@/pages/InventarioPage'
 import InventarioNegativoPage from '@/pages/InventarioNegativoPage'
+import AjustesPage from '@/pages/AjustesPage'
 import BlocoKPage from '@/pages/BlocoKPage'
 import SpedPage from '@/pages/SpedPage'
 import AuditoriaPage from '@/pages/AuditoriaPage'
@@ -79,6 +80,7 @@ const ROTAS: { path: string; element: ReactNode }[] = [
   { path: '/kardex', element: <KardexPage /> },
   { path: '/inventario', element: <InventarioPage /> },
   { path: '/inventario-negativo', element: <InventarioNegativoPage /> },
+  { path: '/ajustes', element: <AjustesPage /> },
   { path: '/bloco-k', element: <BlocoKPage /> },
   { path: '/sped', element: <SpedPage /> },
   { path: '/produtos', element: <ProdutosPage /> },

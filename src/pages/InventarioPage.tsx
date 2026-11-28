@@ -37,6 +37,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { ItemContagemInventario } from '@/types/sigef'
+import { montarRelatorioInventarioMes } from '@/services/relatorioInventarioMes'
 import { SeletorCompetencia } from '@/components/SeletorCompetencia'
 import { brl, num, num as fmtQtd } from '@/components/shell'
 import { TabelaWrap, Th, Td, TdNum, TrTotais, TdTotal } from '@/components/tabelaPadrao'
@@ -110,6 +111,10 @@ export default function InventarioPage() {
   ).length
 
   const duplicidades = documentos.filter((d) => d.status === 'DUPLICIDADE').length
+
+  // Relatório do Inventário do Mês: derivado do Kardex real da competência
+  // (entradas, saídas, ajustes de duas pontas e saldo final por produto).
+  const relatorioMes = montarRelatorioInventarioMes(competenciaSelecionada, produtos, kardex)
   const saídasBloqueadas = kardex.filter((k) => k.bloqueadoSaldoNegativo).length
   const isInapta = empresaAtiva.bloquearFechamento || empresaAtiva.situacaoCadastral !== 'ATIVA'
 
@@ -458,6 +463,86 @@ export default function InventarioPage() {
                   <TdTotal valor={totalDivergQtd} fmt={fmtQtd} />
                   <TdTotal valor={totalDiferencaValor} fmt={brl} />
                   <td aria-hidden="true" />
+                </TrTotais>
+              </tfoot>
+            </table>
+          </TabelaWrap>
+        </CardContent>
+      </Card>
+
+      {/* Relatório do Inventário do Mês (por competência) */}
+      <Card className="border-slate-200">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base font-bold flex items-center gap-2">
+            <FileCheck className="size-4 text-blue-700" />
+            Relatório do Inventário do Mês — {competenciaSelecionada}
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Entradas, saídas, ajustes (duas pontas) e saldo final por produto, a custo médio, a
+            partir do Kardex da competência.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <TabelaWrap>
+            <table>
+              <thead>
+                <tr>
+                  <Th>Código</Th>
+                  <Th>Descrição</Th>
+                  <Th>Unid.</Th>
+                  <Th className="text-right">Saldo Inicial</Th>
+                  <Th className="text-right">Entradas</Th>
+                  <Th className="text-right">Saídas</Th>
+                  <Th className="text-right">Ajustes (líq.)</Th>
+                  <Th className="text-right">Saldo Final</Th>
+                  <Th className="text-right">Custo Médio</Th>
+                  <Th className="text-right">Valor Final</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {relatorioMes.linhas.map((l) => (
+                  <tr
+                    key={l.codigoInventario}
+                    className="border-t border-[var(--sig-line,#e2e8f0)]"
+                  >
+                    <Td className="font-mono font-bold text-blue-800 whitespace-nowrap">
+                      {l.codigoInventario}
+                    </Td>
+                    <Td title={l.descricao}>
+                      <span className="truncate max-w-[220px] block">{l.descricao}</span>
+                    </Td>
+                    <Td className="font-bold whitespace-nowrap">{l.unidade}</Td>
+                    <TdNum>{fmtQtd(l.quantidadeInicial)}</TdNum>
+                    <TdNum className="text-emerald-700">{fmtQtd(l.quantidadeEntradas)}</TdNum>
+                    <TdNum className="text-rose-700">{fmtQtd(l.quantidadeSaidas)}</TdNum>
+                    <TdNum
+                      className={
+                        Math.abs(l.quantidadeAjustes) > 0.0001 ? 'text-amber-700 font-bold' : ''
+                      }
+                    >
+                      {l.quantidadeAjustes > 0 ? '+' : ''}
+                      {fmtQtd(l.quantidadeAjustes)}
+                    </TdNum>
+                    <TdNum className="font-bold">{fmtQtd(l.saldoFinalQuantidade)}</TdNum>
+                    <TdNum>{brl(l.custoMedioFinal)}</TdNum>
+                    <TdNum className="font-bold">{brl(l.saldoFinalValor)}</TdNum>
+                  </tr>
+                ))}
+                {relatorioMes.linhas.length === 0 && (
+                  <tr>
+                    <td colSpan={10} className="py-4 text-center text-xs text-slate-500">
+                      Nenhum produto cadastrado na empresa ativa.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+              <tfoot>
+                <TrTotais titulo="Totais" colSpan={4}>
+                  <TdTotal valor={relatorioMes.totais.valorEntradas} fmt={brl} />
+                  <TdTotal valor={relatorioMes.totais.valorSaidas} fmt={brl} />
+                  <TdTotal valor={relatorioMes.totais.valorAjustes} fmt={brl} />
+                  <td aria-hidden="true" />
+                  <TdTotal valor={relatorioMes.totais.saldoFinalValor} fmt={brl} />
                 </TrTotais>
               </tfoot>
             </table>

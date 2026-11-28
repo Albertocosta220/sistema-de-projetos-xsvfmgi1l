@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ElementType } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
+  ArrowLeftRight,
   BarChart3,
   BookOpen,
   Bot,
@@ -45,6 +46,7 @@ const GRUPOS: NavGroup[] = [
       { to: '/kardex', label: 'Kardex', icon: Layers },
       { to: '/inventario', label: 'Inventário', icon: ClipboardList },
       { to: '/inventario-negativo', label: 'Inventário Negativo', icon: TrendingDown },
+      { to: '/ajustes', label: 'Ajustes', icon: ArrowLeftRight },
       { to: '/bloco-k', label: 'Bloco K', icon: Boxes },
       { to: '/sped', label: 'SPED TXT', icon: FileSpreadsheet },
       { to: '/produtos', label: 'Produtos (De-Para)', icon: Package },
