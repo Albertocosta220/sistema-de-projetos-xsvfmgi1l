@@ -163,6 +163,7 @@ export function criarStoreVazia(empresa: Empresa): DadosEmpresaStore {
     ultimoNSU: 0,
     competenciaAtiva: undefined,
     regrasDesqualificacao: [],
+    ajustesInventario: [],
   }
 }
 
@@ -194,6 +195,7 @@ export function normalizarStore(dados: DadosEmpresaStore): DadosEmpresaStore {
     regrasDesqualificacao: Array.isArray(dados?.regrasDesqualificacao)
       ? dados.regrasDesqualificacao
       : [],
+    ajustesInventario: Array.isArray(dados?.ajustesInventario) ? dados.ajustesInventario : [],
   }
 }
 

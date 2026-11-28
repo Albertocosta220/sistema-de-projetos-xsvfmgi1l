@@ -14,6 +14,7 @@ import {
   Package,
   Plus,
   Trash2,
+  TrendingDown,
 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -46,6 +47,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { TrTotais } from '@/components/tabelaPadrao'
 import { toast } from 'sonner'
 import { Produto } from '@/types/sigef'
+import { saldoAtualProduto } from '@/services/ajusteInventarioService'
+import { carregarConfiguracoes } from '@/services/configuracoesService'
 import { CNPJ_REGRA_CFOP_LEGADO } from '@/services/regrasCfopService'
 import {
   chaveRegraDesqualificacao,
@@ -66,11 +69,28 @@ const naoEhRegraCfop = (dp: { cProd: string; cnpjFornecedor: string }) =>
     dp.cnpjFornecedor.replace(/\D/g, '') === CNPJ_REGRA_CFOP_LEGADO
   )
 
+const PRODUTO_FORM_VAZIO: Produto = {
+  codigoInventario: '',
+  descricao: '',
+  ncm: '',
+  cstIcms: '000',
+  cstPisCofins: '01',
+  unidade: 'KG',
+  fatorConversaoPadrao: 1.0,
+  aliquotaIcms: 18.0,
+  aliquotaPis: 1.65,
+  aliquotaCofins: 7.6,
+  aliquotaIbs: 1.0,
+  aliquotaCbs: 0.9,
+  estoqueMinimo: undefined,
+}
+
 export default function ProdutosPage() {
   const {
     produtos,
     deParaList: deParaListBruta,
     documentos,
+    kardex,
     cadastrarProduto,
     editarProduto,
     excluirProduto,
@@ -85,6 +105,21 @@ export default function ProdutosPage() {
   const podeImportar = temPermissao('acao-criar-produto')
 
   const deParaList = deParaListBruta.filter(naoEhRegraCfop)
+
+  // Estoque baixo: só marca quando a configuração geral do alerta estiver ativa.
+  // Produto sem mínimo definido (undefined ou negativo) nunca entra na marcação.
+  const alertaAtivo = carregarConfiguracoes().alertaEstoqueMinimoAtivo
+  const codigosAbaixoMinimo = new Set<string>(
+    alertaAtivo
+      ? produtos
+          .filter((p) => {
+            const minimo = p.estoqueMinimo
+            if (typeof minimo !== 'number' || !(minimo >= 0)) return false
+            return saldoAtualProduto(kardex, p.codigoInventario).quantidade < minimo
+          })
+          .map((p) => p.codigoInventario)
+      : [],
+  )
 
   // Importação de planilha (Sucatas Cadastro)
   const inputPlanilhaRef = useRef<HTMLInputElement>(null)
@@ -134,20 +169,8 @@ export default function ProdutosPage() {
   // Estado para Produto Modal
   const [modalProdutoOpen, setModalProdutoOpen] = useState(false)
   const [produtoEditando, setProdutoEditando] = useState<Produto | null>(null)
-  const [formProduto, setFormProduto] = useState<Produto>({
-    codigoInventario: '',
-    descricao: '',
-    ncm: '',
-    cstIcms: '000',
-    cstPisCofins: '01',
-    unidade: 'KG',
-    fatorConversaoPadrao: 1.0,
-    aliquotaIcms: 18.0,
-    aliquotaPis: 1.65,
-    aliquotaCofins: 7.6,
-    aliquotaIbs: 1.0,
-    aliquotaCbs: 0.9,
-  })
+  const [formProduto, setFormProduto] = useState<Produto>(PRODUTO_FORM_VAZIO)
+  const [estoqueMinimoTexto, setEstoqueMinimoTexto] = useState('')
 
   // Estado para De-Para Modal
   const [modalDeParaOpen, setModalDeParaOpen] = useState(false)
@@ -215,26 +238,17 @@ export default function ProdutosPage() {
 
   const abrirNovoProduto = () => {
     setProdutoEditando(null)
-    setFormProduto({
-      codigoInventario: '',
-      descricao: '',
-      ncm: '',
-      cstIcms: '000',
-      cstPisCofins: '01',
-      unidade: 'KG',
-      fatorConversaoPadrao: 1.0,
-      aliquotaIcms: 18.0,
-      aliquotaPis: 1.65,
-      aliquotaCofins: 7.6,
-      aliquotaIbs: 1.0,
-      aliquotaCbs: 0.9,
-    })
+    setFormProduto({ ...PRODUTO_FORM_VAZIO })
+    setEstoqueMinimoTexto('')
     setModalProdutoOpen(true)
   }
 
   const abrirEditarProduto = (p: Produto) => {
     setProdutoEditando(p)
     setFormProduto({ ...p })
+    setEstoqueMinimoTexto(
+      typeof p.estoqueMinimo === 'number' && p.estoqueMinimo >= 0 ? String(p.estoqueMinimo) : '',
+    )
     setModalProdutoOpen(true)
   }
 
@@ -244,10 +258,22 @@ export default function ProdutosPage() {
       toast.error('Informe o código e a descrição do produto.')
       return
     }
+    // Estoque mínimo: número >= 0 ou vazio (sem mínimo — nunca gera alerta)
+    const texto = estoqueMinimoTexto.trim()
+    let minimo: number | undefined
+    if (texto !== '') {
+      const valor = Number(texto.replace(',', '.'))
+      if (!Number.isFinite(valor) || valor < 0) {
+        toast.error('O estoque mínimo deve ser um número maior ou igual a zero.')
+        return
+      }
+      minimo = valor
+    }
+    const produtoFinal: Produto = { ...formProduto, estoqueMinimo: minimo }
     if (produtoEditando) {
-      editarProduto(formProduto)
+      editarProduto(produtoFinal)
     } else {
-      cadastrarProduto(formProduto)
+      cadastrarProduto(produtoFinal)
     }
     setModalProdutoOpen(false)
   }
@@ -563,8 +589,8 @@ export default function ProdutosPage() {
                 Produtos Escriturados no Inventário ({produtos.length})
               </CardTitle>
               <CardDescription className="text-xs">
-                Cadastro interno de mercadorias com alíquotas fiscais, NCM, CST e tributos da
-                Reforma (IBS/CBS)
+                Cadastro interno de mercadorias com alíquotas fiscais, NCM, CST, tributos da Reforma
+                (IBS/CBS) e estoque mínimo
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -578,80 +604,113 @@ export default function ProdutosPage() {
                       <TableHead>CST</TableHead>
                       <TableHead>Unid.</TableHead>
                       <TableHead className="text-right">Fator Padrão</TableHead>
+                      <TableHead className="text-right">Estoque Mínimo</TableHead>
                       <TableHead className="text-right">Tributos Dedutíveis</TableHead>
                       <TableHead className="text-right">Ações</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {produtos.map((p) => (
-                      <TableRow key={p.codigoInventario}>
-                        <TableCell className="font-mono text-xs font-bold text-blue-800">
-                          {p.codigoInventario}
-                        </TableCell>
-                        <TableCell className="text-xs font-medium max-w-[240px]">
-                          <div className="flex flex-col gap-1">
-                            <span>{p.descricao}</span>
-                            {p.revisar && (
-                              <Badge
-                                variant="outline"
-                                className="w-fit border-amber-400 bg-amber-50 text-amber-800 text-[10px] gap-1"
-                                title={p.observacaoImportacao}
-                              >
-                                <AlertTriangle className="size-3" />
-                                <span>Revisar</span>
-                              </Badge>
+                    {produtos.map((p) => {
+                      const abaixoMinimo = codigosAbaixoMinimo.has(p.codigoInventario)
+                      return (
+                        <TableRow
+                          key={p.codigoInventario}
+                          className={abaixoMinimo ? 'bg-amber-50/40' : undefined}
+                        >
+                          <TableCell className="font-mono text-xs font-bold text-blue-800">
+                            {p.codigoInventario}
+                          </TableCell>
+                          <TableCell className="text-xs font-medium max-w-[240px]">
+                            <div className="flex flex-col gap-1">
+                              <span>{p.descricao}</span>
+                              {abaixoMinimo && (
+                                <Badge
+                                  variant="outline"
+                                  className="w-fit border-amber-400 bg-amber-50 text-amber-800 text-[10px] gap-1"
+                                  title={`Saldo no Kardex abaixo do estoque mínimo (${p.estoqueMinimo ?? 0} ${p.unidade})`}
+                                >
+                                  <TrendingDown className="size-3" aria-hidden="true" />
+                                  <span>Estoque baixo</span>
+                                </Badge>
+                              )}
+                              {p.revisar && (
+                                <Badge
+                                  variant="outline"
+                                  className="w-fit border-amber-400 bg-amber-50 text-amber-800 text-[10px] gap-1"
+                                  title={p.observacaoImportacao}
+                                >
+                                  <AlertTriangle className="size-3" />
+                                  <span>Revisar</span>
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-slate-600">
+                            {p.ncm}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <span className="font-mono text-[11px] text-slate-700">
+                              ICMS: {p.cstIcms}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-xs font-bold">{p.unidade}</TableCell>
+                          <TableCell className="text-right text-xs">
+                            {p.fatorConversaoPadrao}
+                          </TableCell>
+                          <TableCell className="text-right text-xs">
+                            {typeof p.estoqueMinimo === 'number' && p.estoqueMinimo >= 0 ? (
+                              <span className="font-semibold text-slate-800">
+                                {p.estoqueMinimo.toLocaleString('pt-BR', {
+                                  maximumFractionDigits: 3,
+                                })}{' '}
+                                <span className="text-[10px] text-slate-400 font-normal">
+                                  {p.unidade}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
                             )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="font-mono text-xs text-slate-600">{p.ncm}</TableCell>
-                        <TableCell className="text-xs">
-                          <span className="font-mono text-[11px] text-slate-700">
-                            ICMS: {p.cstIcms}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-xs font-bold">{p.unidade}</TableCell>
-                        <TableCell className="text-right text-xs">
-                          {p.fatorConversaoPadrao}
-                        </TableCell>
-                        <TableCell className="text-right text-[11px] text-slate-600">
-                          ICMS {p.aliquotaIcms}% • PIS/COF{' '}
-                          {(p.aliquotaPis + p.aliquotaCofins).toFixed(2)}%
-                          <div className="text-[10px] text-emerald-700">
-                            IBS/CBS {(p.aliquotaIbs + p.aliquotaCbs).toFixed(1)}% (Reforma)
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 text-xs text-blue-700"
-                              onClick={() => abrirEditarProduto(p)}
-                            >
-                              Editar
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 text-xs text-rose-600 hover:bg-rose-50"
-                              onClick={() => excluirProduto(p.codigoInventario)}
-                              disabled={!podeExcluir}
-                              aria-label={`Excluir produto ${p.descricao}`}
-                              title={
-                                podeExcluir
-                                  ? 'Excluir produto'
-                                  : 'Sem permissão: exige a ação "Excluir registros" no perfil'
-                              }
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                          </TableCell>
+                          <TableCell className="text-right text-[11px] text-slate-600">
+                            ICMS {p.aliquotaIcms}% • PIS/COF{' '}
+                            {(p.aliquotaPis + p.aliquotaCofins).toFixed(2)}%
+                            <div className="text-[10px] text-emerald-700">
+                              IBS/CBS {(p.aliquotaIbs + p.aliquotaCbs).toFixed(1)}% (Reforma)
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs text-blue-700"
+                                onClick={() => abrirEditarProduto(p)}
+                              >
+                                Editar
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs text-rose-600 hover:bg-rose-50"
+                                onClick={() => excluirProduto(p.codigoInventario)}
+                                disabled={!podeExcluir}
+                                aria-label={`Excluir produto ${p.descricao}`}
+                                title={
+                                  podeExcluir
+                                    ? 'Excluir produto'
+                                    : 'Sem permissão: exige a ação "Excluir registros" no perfil'
+                                }
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                   <tfoot>
-                    <TrTotais titulo={`Total (${produtos.length} produtos)`} colSpan={7}>
+                    <TrTotais titulo={`Total (${produtos.length} produtos)`} colSpan={8}>
                       <td className="px-3" aria-hidden="true" />
                     </TrTotais>
                   </tfoot>
@@ -854,7 +913,8 @@ export default function ProdutosPage() {
                 {produtoEditando ? 'Editar Produto' : 'Cadastrar Novo Produto de Inventário'}
               </DialogTitle>
               <DialogDescription className="text-xs">
-                Defina o código interno, NCM, unidade de estoque e parâmetros de cálculo fiscal.
+                Defina o código interno, NCM, unidade de estoque, estoque mínimo e parâmetros de
+                cálculo fiscal.
               </DialogDescription>
             </DialogHeader>
 
@@ -946,6 +1006,25 @@ export default function ProdutosPage() {
                   required
                   className="text-xs mt-1"
                 />
+              </div>
+
+              <div>
+                <Label htmlFor="estoqueMinimo">Estoque Mínimo (opcional)</Label>
+                <Input
+                  id="estoqueMinimo"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.001"
+                  min="0"
+                  value={estoqueMinimoTexto}
+                  onChange={(e) => setEstoqueMinimoTexto(e.target.value)}
+                  placeholder="Ex: 50 (vazio = sem alerta)"
+                  className="text-xs mt-1"
+                />
+                <span className="text-[10px] text-slate-400">
+                  Quando o saldo no Kardex ficar abaixo deste valor, o Painel e a lista de Produtos
+                  sinalizam estoque baixo (se o alerta estiver ativo nas Configurações).
+                </span>
               </div>
 
               <div>

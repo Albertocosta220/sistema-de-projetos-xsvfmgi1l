@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  TrendingDown,
   Calendar,
   CheckCircle2,
   Clock,
@@ -22,6 +23,8 @@ import { PainelIndicadoresFiscais } from '@/components/PainelIndicadoresFiscais'
 import { SeletorCompetencia } from '@/components/SeletorCompetencia'
 import { OnboardingPrimeiraEmpresa } from '@/components/OnboardingPrimeiraEmpresa'
 import { brl, num } from '@/components/shell'
+import { saldoAtualProduto } from '@/services/ajusteInventarioService'
+import { carregarConfiguracoes } from '@/services/configuracoesService'
 import {
   Table,
   TableBody,
@@ -89,6 +92,22 @@ export default function PainelPage() {
   const { documentos: docs, movimentacao, alertas } = totais
 
   const ultimoFechamento = fechamentos[fechamentos.length - 1]
+
+  // Alertas de estoque baixo: produtos com mínimo definido (>= 0) cujo saldo
+  // atual no Kardex (entradas − saídas, via saldoAtualProduto) ficou abaixo
+  // do mínimo. Respeita o interruptor geral nas Configurações do sistema.
+  const alertaEstoqueAtivo = carregarConfiguracoes().alertaEstoqueMinimoAtivo
+  const alertasEstoqueBaixo = alertaEstoqueAtivo
+    ? produtos
+        .map((p) => {
+          const minimo = p.estoqueMinimo
+          if (typeof minimo !== 'number' || !(minimo >= 0)) return null
+          const saldo = saldoAtualProduto(kardex, p.codigoInventario).quantidade
+          if (saldo >= minimo) return null
+          return { produto: p, saldo, minimo, falta: minimo - saldo }
+        })
+        .filter((a): a is NonNullable<typeof a> => a !== null)
+    : []
 
   // Resumo compacto dos status da fila (mostra só o que existe nos dados).
   const partesStatus: string[] = []
@@ -251,6 +270,64 @@ export default function PainelPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Posição de Estoque por Produto */}
         <div className="lg:col-span-2 space-y-4">
+          {/* Alertas de Estoque Baixo (gated pela config geral alertaEstoqueMinimoAtivo) */}
+          {alertaEstoqueAtivo && (
+            <Card className="border-amber-200">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base font-bold flex items-center gap-2">
+                  <TrendingDown className="size-4 text-amber-600" aria-hidden="true" />
+                  Alertas de Estoque Baixo
+                  {alertasEstoqueBaixo.length > 0 && (
+                    <Badge className="bg-amber-100 text-amber-800 border border-amber-300">
+                      {alertasEstoqueBaixo.length}
+                    </Badge>
+                  )}
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Produtos com saldo no Kardex abaixo do estoque mínimo cadastrado
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {alertasEstoqueBaixo.length === 0 ? (
+                  <div className="text-center py-6 text-slate-500 text-sm flex flex-col items-center gap-2">
+                    <ShieldCheck className="size-6 text-emerald-600" aria-hidden="true" />
+                    Nenhum produto abaixo do estoque mínimo
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {alertasEstoqueBaixo.map(({ produto, saldo, minimo, falta }) => (
+                      <Link
+                        key={produto.codigoInventario}
+                        to="/kardex"
+                        title={`Ver Kardex de ${produto.codigoInventario}`}
+                        className="inline-flex items-center gap-2 rounded-full bg-[#EFF6FF] border border-blue-200 px-3 py-1.5 text-xs text-blue-900 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] transition-colors"
+                      >
+                        <TrendingDown
+                          className="size-3.5 text-amber-600 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="font-mono font-bold text-blue-800">
+                          {produto.codigoInventario}
+                        </span>
+                        <span className="max-w-[180px] truncate">{produto.descricao}</span>
+                        <span className="text-slate-500">
+                          saldo{' '}
+                          <strong className="text-rose-700">
+                            {saldo.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
+                          </strong>{' '}
+                          / mín. {minimo.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}{' '}
+                          {produto.unidade}
+                        </span>
+                        <span className="font-semibold text-amber-800 whitespace-nowrap">
+                          falta {falta.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
           <Card className="border-slate-200">
             <CardHeader className="flex flex-row items-center justify-between pb-3">
               <div>

@@ -40,6 +40,7 @@ export function storeVazia(empresa?: Empresa): DadosEmpresaStore {
     consultasDFe: [],
     ultimoNSU: 0,
     regrasDesqualificacao: [],
+    ajustesInventario: [],
   }
 }
 
