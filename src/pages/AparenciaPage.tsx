@@ -143,15 +143,18 @@ export default function AparenciaPage() {
         </div>
       </CardS>
 
-      <CardS titulo="Tipografia e densidade" sub="Fonte de 13px a 22px e respiro das linhas.">
+      <CardS
+        titulo="Tipografia e densidade"
+        sub="Fonte de 9px a 22px e respiro das linhas. Abaixo de 13px os textos fixos da escala (--fs-*) acompanham a redução proporcionalmente."
+      >
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="field">
             <Label htmlFor="aparencia-fonte">Tamanho da fonte: {aparencia.fonte}px</Label>
             <div className="flex items-center gap-3">
-              <span className="text-[length:var(--fs-mini)] text-[var(--sig-muted)]">13</span>
+              <span className="text-[length:var(--fs-mini)] text-[var(--sig-muted)]">9</span>
               <Slider
                 id="aparencia-fonte"
-                min={13}
+                min={9}
                 max={22}
                 step={1}
                 value={[aparencia.fonte]}

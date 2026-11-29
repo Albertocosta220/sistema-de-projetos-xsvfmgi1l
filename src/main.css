@@ -168,19 +168,26 @@ body {
      Os tokens legados mapeiam para esta escala: --fs-body=base 13,5px,
      --fs-small=xs 11,5px, --fs-mini=micro 10px, --fs-mono=12px.
      Substitui a escala compacta de 9px da v0.0.47 (que prevalecia até aqui). */
-  --fs-micro: 10px;
-  --fs-xs: 11.5px;
-  --fs-sm: 12.5px;
-  --fs-base: 13.5px;
-  --fs-md: 15px;
-  --fs-lg: 18px;
-  --fs-xl: 22px;
-  --fs-2xl: 28px;
-  --fs-body: 13.5px; /* texto de página, tabelas e formulários (= base) */
-  --fs-small: 11.5px; /* legendas, hints e descrições (= xs) */
-  --fs-mini: 10px; /* cabeçalhos de tabela e badges (= micro) */
-  --fs-titulo: 18px; /* títulos de cartão/seção fora do shell (= lg) */
-  --fs-mono: 12px; /* código monoespaçado (XML, SPED, chaves) */
+  /* Em rem, a escala acompanha o ajuste de fonte do painel de Aparência
+     (html { font-size: var(--sig-fonte-tamanho) }): 1rem = fonte escolhida.
+     Base 16px de referência: micro 10 → 0.625rem, xs 11,5 → 0.719rem,
+     sm 12,5 → 0.781rem, base 13,5 → 0.844rem, md 15 → 0.938rem,
+     lg 18 → 1.125rem, xl 22 → 1.375rem, 2xl 28 → 1.75rem.
+     clamp() impõe um piso absoluto em px (fonte 9px nunca vira ilegível):
+     micro≥8, xs≥8,5, sm≥9, base≥9,5, md≥10,5, lg≥12,5, xl≥15, 2xl≥19. */
+  --fs-micro: clamp(8px, 0.625rem, 10px);
+  --fs-xs: clamp(8.5px, 0.719rem, 11.5px);
+  --fs-sm: clamp(9px, 0.781rem, 12.5px);
+  --fs-base: clamp(9.5px, 0.844rem, 13.5px);
+  --fs-md: clamp(10.5px, 0.938rem, 15px);
+  --fs-lg: clamp(12.5px, 1.125rem, 18px);
+  --fs-xl: clamp(15px, 1.375rem, 22px);
+  --fs-2xl: clamp(19px, 1.75rem, 28px);
+  --fs-body: var(--fs-base); /* texto de página, tabelas e formulários */
+  --fs-small: var(--fs-xs); /* legendas, hints e descrições */
+  --fs-mini: var(--fs-micro); /* cabeçalhos de tabela e badges */
+  --fs-titulo: var(--fs-lg); /* títulos de cartão/seção fora do shell */
+  --fs-mono: clamp(9px, 0.75rem, 12px); /* código monoespaçado (XML, SPED) */
   /* Harmonização v2.7 — escala de espaçamento de 4px */
   --sp-1: 4px;
   --sp-2: 8px;
@@ -230,8 +237,9 @@ body {
   --vermelho: var(--sig-erro-tema);
 }
 
-/* Fonte base ajustável (13–22px): rem encolhe/estica a escala inteira que
-   usa rem (Tailwind), sem tocar nos tokens fixos em px acima. */
+/* Fonte base ajustável (9–22px): rem encolhe/estica a escala inteira que
+   usa rem (Tailwind) e os tokens --fs-* acima, que agora são rem com
+   clamp() de piso. */
 html {
   font-size: var(--sig-fonte-tamanho);
 }

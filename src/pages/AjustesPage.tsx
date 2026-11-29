@@ -2,7 +2,7 @@
 // Filtros (período, produto, status), tabela de ajustes, dialog de novo
 // ajuste (origem/destino/quantidade/motivo), estorno e razonete em T
 // (partidas dobradas 3.3.9.01 / 3.3.9.02).
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeftRight, FlaskConical, RotateCcw, Trash2 } from 'lucide-react'
@@ -64,6 +64,36 @@ function infoSaldoConta(kardex: MovimentoKardex[], codigo: string): InfoSaldoCon
     return { temMovimentos: false, saldo: { quantidade: 0, custoMedio: 0, valorTotal: 0 } }
   const temMovimentos = kardex.some((k) => k.codigoInventario === codigo)
   return { temMovimentos, saldo: saldoAtualProduto(kardex, codigo) }
+}
+
+/** Descrição do produto do cadastro (de-para) para um código de inventário. */
+function descricaoProduto(
+  produtos: { codigoInventario: string; descricao: string }[],
+  codigo: string,
+): string {
+  return produtos.find((p) => p.codigoInventario === codigo)?.descricao ?? ''
+}
+
+/**
+ * Código + descrição do produto da conta, exibidos logo abaixo do campo
+ * (ex.: "VB0023 — Chapa de aço…").
+ */
+function LinhaCodigoDescricao({ codigo, descricao }: { codigo: string; descricao: string }) {
+  if (!codigo) return null
+  return (
+    <span
+      className="block text-[length:var(--fs-small)] truncate"
+      title={descricao ? `${codigo} — ${descricao}` : codigo}
+    >
+      {descricao ? (
+        <>
+          <strong>{codigo}</strong> — {descricao}
+        </>
+      ) : (
+        <strong>{codigo}</strong>
+      )}
+    </span>
+  )
 }
 
 /**
@@ -150,6 +180,17 @@ export default function AjustesPage() {
   const infoSaldoDestino = useMemo<InfoSaldoConta>(
     () => infoSaldoConta(kardex, codigoDestino),
     [kardex, codigoDestino],
+  )
+
+  // Descrição do produto do cadastro (de-para) para cada conta do diálogo —
+  // exibida junto ao código: "VB0023 — Chapa de aço…" no débito e no crédito.
+  const descOrigem = useMemo(
+    () => descricaoProduto(produtos, codigoOrigem),
+    [produtos, codigoOrigem],
+  )
+  const descDestino = useMemo(
+    () => descricaoProduto(produtos, codigoDestino),
+    [produtos, codigoDestino],
   )
 
   const limparForm = () => {
@@ -451,8 +492,8 @@ export default function AjustesPage() {
       </CardS>
 
       <Dialog open={dialogoAberto} onOpenChange={setDialogoAberto}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
+        <DialogContent className="sm:max-w-xl py-4 gap-3">
+          <DialogHeader className="space-y-1">
             <DialogTitle>
               {prefill ? 'Ajuste automático — lançamento gerado' : 'Novo ajuste em duas pontas'}
             </DialogTitle>
@@ -463,25 +504,30 @@ export default function AjustesPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-3">
+          <div className="grid gap-2">
             <div className="field">
-              <Label htmlFor="ajuste-data">
-                {prefill ? 'Data/hora da verificação' : 'Data do ajuste'}
-              </Label>
-              <Input
-                id="ajuste-data"
-                type="date"
-                value={data}
-                onChange={(e) => setData(e.target.value)}
-                autoComplete="off"
-              />
-              {prefill ? (
-                <span className="text-[length:var(--fs-small)] text-[var(--sig-muted)]">
-                  Hora da verificação: {prefill.hora}
-                </span>
-              ) : null}
+              <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                <div className="field">
+                  <Label htmlFor="ajuste-data">
+                    {prefill ? 'Data/hora da verificação' : 'Data do ajuste'}
+                  </Label>
+                  <Input
+                    id="ajuste-data"
+                    type="date"
+                    value={data}
+                    onChange={(e) => setData(e.target.value)}
+                    autoComplete="off"
+                    className="h-8"
+                  />
+                </div>
+                {prefill ? (
+                  <span className="text-[length:var(--fs-small)] text-[var(--sig-muted)] pb-1">
+                    Hora da verificação: {prefill.hora}
+                  </span>
+                ) : null}
+              </div>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-2 sm:grid-cols-2">
               <div className="field">
                 <Label htmlFor="ajuste-origem">
                   {prefill ? 'Conta de crédito (informe)' : 'Origem (baixa)'}
@@ -504,7 +550,10 @@ export default function AjustesPage() {
                   </SelectContent>
                 </Select>
                 {codigoOrigem ? (
-                  <LinhaSaldoConta codigo={codigoOrigem} info={infoSaldoOrigem} />
+                  <Fragment key="info-origem">
+                    <LinhaCodigoDescricao codigo={codigoOrigem} descricao={descOrigem} />
+                    <LinhaSaldoConta codigo={codigoOrigem} info={infoSaldoOrigem} />
+                  </Fragment>
                 ) : null}
               </div>
               <div className="field">
@@ -531,7 +580,10 @@ export default function AjustesPage() {
                   </SelectContent>
                 </Select>
                 {codigoDestino ? (
-                  <LinhaSaldoConta codigo={codigoDestino} info={infoSaldoDestino} />
+                  <Fragment key="info-destino">
+                    <LinhaCodigoDescricao codigo={codigoDestino} descricao={descDestino} />
+                    <LinhaSaldoConta codigo={codigoDestino} info={infoSaldoDestino} />
+                  </Fragment>
                 ) : null}
               </div>
             </div>
@@ -545,9 +597,10 @@ export default function AjustesPage() {
                 onChange={(e) => setQuantidade(e.target.value)}
                 autoComplete="off"
                 placeholder="Ex.: 10"
+                className="h-8"
               />
               {prefill ? (
-                <span className="text-[length:var(--fs-small)] text-[var(--sig-muted)]">
+                <span className="text-[length:var(--fs-mini)] text-[var(--sig-muted)] leading-snug">
                   Quantidade = saldo negativo a corrigir (regra em vigor: saldo positivo anterior −
                   saldos negativos em sequência do dia).
                 </span>
@@ -559,17 +612,23 @@ export default function AjustesPage() {
                 id="ajuste-motivo"
                 value={motivo}
                 onChange={(e) => setMotivo(e.target.value)}
-                rows={2}
+                rows={1}
                 placeholder="Ex.: sucatamento de itens avariados"
+                className="min-h-8 py-1"
               />
             </div>
           </div>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDialogoAberto(false)}>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDialogoAberto(false)}
+            >
               Cancelar
             </Button>
-            <Button type="button" onClick={submeter} disabled={!podeProcessar}>
+            <Button type="button" size="sm" onClick={submeter} disabled={!podeProcessar}>
               {prefill ? 'Gravar ajuste' : 'Lançar ajuste'}
             </Button>
           </DialogFooter>

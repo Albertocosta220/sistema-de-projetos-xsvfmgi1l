@@ -18,7 +18,7 @@ export type Densidade = 'compacta' | 'confortavel' | 'espacosa'
 
 export interface Aparencia {
   tema: TemaId
-  fonte: number // 13..22 px
+  fonte: number // 9..22 px
   densidade: Densidade
   largura: number // 720 | 1100 | 1400 | 0 (100%)
   extensao: number // 0.6..2.2
@@ -209,7 +209,7 @@ export function normalizarAparencia(bruta: unknown): Aparencia {
   const o = bruta as Partial<Aparencia>
   return {
     tema: TEMAS_VALIDOS.includes(o.tema as TemaId) ? (o.tema as TemaId) : PADRAO.tema,
-    fonte: fix(o.fonte, 13, 22, PADRAO.fonte),
+    fonte: fix(o.fonte, 9, 22, PADRAO.fonte),
     densidade: DENSIDADES_VALIDAS.includes(o.densidade as Densidade)
       ? (o.densidade as Densidade)
       : PADRAO.densidade,
