@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeftRight, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, FlaskConical, RotateCcw, Trash2 } from 'lucide-react'
 import { useSigef } from '@/context/SigefContext'
 import { useAuth } from '@/context/AuthContext'
 import type { AjusteInventario } from '@/types/sigef'
@@ -209,15 +209,26 @@ export default function AjustesPage() {
         titulo="Ajustes"
         subtitulo="Ajuste de inventário em duas pontas: baixa na origem + entrada no destino, partida dobrada nas contas 3.3.9.01 / 3.3.9.02."
         acoes={
-          <Button
-            type="button"
-            onClick={abrirDialogo}
-            disabled={!podeProcessar}
-            title={podeProcessar ? undefined : 'Sem permissão para processar notas'}
-          >
-            <ArrowLeftRight aria-hidden="true" className="size-4 mr-2" />
-            Novo ajuste
-          </Button>
+          <>
+            <Button
+              type="button"
+              onClick={abrirDialogo}
+              disabled={!podeProcessar}
+              title={podeProcessar ? undefined : 'Sem permissão para processar notas'}
+            >
+              <ArrowLeftRight aria-hidden="true" className="size-4 mr-2" />
+              Novo ajuste
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigate('/demonstrativo-saldo')}
+              title="Abre o demonstrativo da proposta de nova regra de saldo negativo (nada muda no ajuste real)"
+            >
+              <FlaskConical aria-hidden="true" className="size-4 mr-2" />
+              Demonstrativo (proposta)
+            </Button>
+          </>
         }
       />
 

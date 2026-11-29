@@ -14,6 +14,7 @@ import KardexPage from '@/pages/KardexPage'
 import InventarioPage from '@/pages/InventarioPage'
 import InventarioNegativoPage from '@/pages/InventarioNegativoPage'
 import AjustesPage from '@/pages/AjustesPage'
+import DemonstrativoSaldoPage from '@/pages/DemonstrativoSaldoPage'
 import BlocoKPage from '@/pages/BlocoKPage'
 import SpedPage from '@/pages/SpedPage'
 import AuditoriaPage from '@/pages/AuditoriaPage'
@@ -88,6 +89,10 @@ const ROTAS: { path: string; element: ReactNode }[] = [
   { path: '/inventario', element: <InventarioPage /> },
   { path: '/inventario-negativo', element: <InventarioNegativoPage /> },
   { path: '/ajustes', element: <AjustesPage /> },
+  // Demonstrativo aditivo (proposta de nova regra de saldo negativo) — sem
+  // entrada em TELA_POR_ROTA: exige apenas sessão, não muda a matriz de
+  // permissões nem o menu lateral.
+  { path: '/demonstrativo-saldo', element: <DemonstrativoSaldoPage /> },
   { path: '/bloco-k', element: <BlocoKPage /> },
   { path: '/sped', element: <SpedPage /> },
   { path: '/produtos', element: <ProdutosPage /> },
