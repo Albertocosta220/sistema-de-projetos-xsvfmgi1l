@@ -14,7 +14,8 @@ import {
   montarRazonete,
   saldoAtualProduto,
 } from '@/services/ajusteInventarioService'
-import type { PrefillAjusteAutomatico } from '@/services/ajusteInventarioService'
+import type { PrefillAjusteAutomatico, SaldoProduto } from '@/services/ajusteInventarioService'
+import type { MovimentoKardex } from '@/types/sigef'
 import { PageHead, CardS, Pill, brl, num, dataBR, dataHoraBR } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -44,6 +45,53 @@ function PillStatus({ status }: { status: AjusteInventario['status'] }) {
     <Pill tone={status === 'ATIVO' ? 't-verde' : 't-muted'}>
       {status === 'ATIVO' ? 'Ativo' : 'Estornado'}
     </Pill>
+  )
+}
+
+/** Saldo + custo médio calculáveis para um código de inventário. */
+interface InfoSaldoConta {
+  temMovimentos: boolean
+  saldo: SaldoProduto
+}
+
+/**
+ * Mesma leitura de saldo do Kardex (saldoAtualProduto — último movimento do
+ * código de inventário) marcada com a existência de movimentos, para o diálogo
+ * saber diferenciar "saldo zero real" de "sem saldo calculável" (—).
+ */
+function infoSaldoConta(kardex: MovimentoKardex[], codigo: string): InfoSaldoConta {
+  if (!codigo)
+    return { temMovimentos: false, saldo: { quantidade: 0, custoMedio: 0, valorTotal: 0 } }
+  const temMovimentos = kardex.some((k) => k.codigoInventario === codigo)
+  return { temMovimentos, saldo: saldoAtualProduto(kardex, codigo) }
+}
+
+/**
+ * Saldo de estoque da conta exibido junto ao campo dela no diálogo de ajuste.
+ * Negativo (devedor) em vermelho; credor (positivo ou zero) em azul — paleta
+ * global de ação/pills. Sem saldo calculável (produto sem movimento no Kardex)
+ * mostra apenas "—".
+ */
+function LinhaSaldoConta({ codigo, info }: { codigo: string; info: InfoSaldoConta | null }) {
+  if (!codigo || !info) return null
+  const negativo = info.saldo.quantidade < 0
+  return (
+    <span className="block text-[length:var(--fs-small)] text-[var(--sig-muted)]">
+      Saldo de estoque:{' '}
+      {info.temMovimentos ? (
+        <strong
+          className={negativo ? 'text-rose-600' : 'text-[#2563EB]'}
+          title={negativo ? 'Saldo devedor (negativo)' : 'Saldo credor'}
+        >
+          {num(info.saldo.quantidade)}
+          {negativo ? ' (devedor)' : ' (credor)'}
+        </strong>
+      ) : (
+        <span aria-label="Saldo não calculável">—</span>
+      )}
+      {' · custo médio '}
+      {info.temMovimentos ? brl(info.saldo.custoMedio) : '—'}
+    </span>
   )
 }
 
@@ -91,7 +139,18 @@ export default function AjustesPage() {
   const lancamentos = useMemo(() => montarLancamentosAjuste(listaFiltrada), [listaFiltrada])
   const razonete = useMemo(() => montarRazonete(lancamentos), [lancamentos])
 
-  const saldoOrigem = saldoAtualProduto(kardex, codigoOrigem)
+  // Saldo de estoque das contas do diálogo: débito (destino, conhecido desde a
+  // abertura — no prefill é o produto com saldo negativo do Kardex) e crédito
+  // (origem, assim que o usuário escolhe). Mesmo cálculo do Kardex
+  // (saldoAtualProduto — último movimento de cada código de inventário).
+  const infoSaldoOrigem = useMemo<InfoSaldoConta>(
+    () => infoSaldoConta(kardex, codigoOrigem),
+    [kardex, codigoOrigem],
+  )
+  const infoSaldoDestino = useMemo<InfoSaldoConta>(
+    () => infoSaldoConta(kardex, codigoDestino),
+    [kardex, codigoDestino],
+  )
 
   const limparForm = () => {
     setData(hoje())
@@ -433,6 +492,9 @@ export default function AjustesPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                {codigoOrigem ? (
+                  <LinhaSaldoConta codigo={codigoOrigem} info={infoSaldoOrigem} />
+                ) : null}
               </div>
               <div className="field">
                 <Label htmlFor="ajuste-destino">
@@ -457,6 +519,9 @@ export default function AjustesPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                {codigoDestino ? (
+                  <LinhaSaldoConta codigo={codigoDestino} info={infoSaldoDestino} />
+                ) : null}
               </div>
             </div>
             <div className="field">
@@ -470,12 +535,6 @@ export default function AjustesPage() {
                 autoComplete="off"
                 placeholder="Ex.: 10"
               />
-              {codigoOrigem ? (
-                <span className="text-[length:var(--fs-small)] text-[var(--sig-muted)]">
-                  Saldo atual de {codigoOrigem}: {num(saldoOrigem.quantidade)} · custo médio{' '}
-                  {brl(saldoOrigem.custoMedio)}
-                </span>
-              ) : null}
             </div>
             <div className="field">
               <Label htmlFor="ajuste-motivo">Motivo</Label>
