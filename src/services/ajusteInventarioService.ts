@@ -252,6 +252,38 @@ export function deficitDoDia(deficit: DeficitProduto, data: string): number {
   return deficit.dias.find((d) => d.data === data)?.deficit ?? 0
 }
 
+/** Soma de TODOS os intervalos negativos (todos os dias) — quantidade que,
+ * lançada como entrada, traz o saldo acumulado do produto a 0,00 ou positivo. */
+export function somarDeficitsDoDia(deficit: DeficitProduto | undefined): number {
+  return Number((deficit?.deficitTotal ?? 0).toFixed(6))
+}
+
+/** Data e hora locais da verificação (YYYY-MM-DD / HH:MM) para o prefill. */
+export function dataHoraVerificacaoAgora(): { data: string; hora: string } {
+  const agora = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return {
+    data: `${agora.getFullYear()}-${pad(agora.getMonth() + 1)}-${pad(agora.getDate())}`,
+    hora: `${pad(agora.getHours())}:${pad(agora.getMinutes())}`,
+  }
+}
+
+/** Histórico pré-montado do ajuste automático: Reclassificação de Produtos. */
+export function montarMotivoReclassificacao(dataHora: string): string {
+  return `Reclassificação de Produtos — ${dataHora}`
+}
+
+/** Prefill do Ajuste Automático vindo do Kardex (via location.state):
+ * produto debitado (destino, travado), data/hora da verificação, quantidade
+ * = soma de todos os intervalos negativos e histórico pré-montado. */
+export interface PrefillAjusteAutomatico {
+  produto: string
+  data: string
+  hora: string
+  quantidade: number
+  motivo: string
+}
+
 // ===== Validações =====
 
 export type ValidacaoAjuste = { ok: true; motivo?: undefined } | { ok: false; motivo: string }

@@ -2,8 +2,9 @@
 // Filtros (período, produto, status), tabela de ajustes, dialog de novo
 // ajuste (origem/destino/quantidade/motivo), estorno e razonete em T
 // (partidas dobradas 3.3.9.01 / 3.3.9.02).
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeftRight, RotateCcw, Trash2 } from 'lucide-react'
 import { useSigef } from '@/context/SigefContext'
 import { useAuth } from '@/context/AuthContext'
@@ -13,6 +14,7 @@ import {
   montarRazonete,
   saldoAtualProduto,
 } from '@/services/ajusteInventarioService'
+import type { PrefillAjusteAutomatico } from '@/services/ajusteInventarioService'
 import { PageHead, CardS, Pill, brl, num, dataBR, dataHoraBR } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -49,11 +51,19 @@ export default function AjustesPage() {
   const { ajustes, produtos, kardex, criarAjuste, estornarAjuste, excluirAjuste } = useSigef()
   const { temPermissao } = useAuth()
   const podeProcessar = temPermissao('acao-aprovar-ajuste')
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  // Prefill do Ajuste Automático vindo da flag do Kardex (location.state).
+  const prefill = (location.state as { prefillAjuste?: PrefillAjusteAutomatico } | null)
+    ?.prefillAjuste
 
   const [periodo, setPeriodo] = useState('')
   const [produtoFiltro, setProdutoFiltro] = useState('')
   const [statusFiltro, setStatusFiltro] = useState<'TODOS' | 'ATIVO' | 'ESTORNADO'>('TODOS')
   const [dialogoAberto, setDialogoAberto] = useState(false)
+  // Origem em prefill = conta/produto de crédito informada pelo usuário.
+  const [origemPrefill, setOrigemPrefill] = useState('')
 
   // Form do novo ajuste
   const [data, setData] = useState(hoje())
@@ -89,6 +99,7 @@ export default function AjustesPage() {
     setCodigoDestino('')
     setQuantidade('')
     setMotivo('')
+    setOrigemPrefill('')
   }
 
   const abrirDialogo = () => {
@@ -101,10 +112,33 @@ export default function AjustesPage() {
     const res = criarAjuste({ data, codigoOrigem, codigoDestino, quantidade: qtd, motivo })
     if (res.ok) {
       setDialogoAberto(false)
+      // Ajuste Automático: volta ao Kardex na linha do produto ajustado, para
+      // o usuário seguir para a próxima flag até acabarem os saldos negativos.
+      if (prefill) {
+        navigate('/kardex', { state: { produtoAjustado: codigoDestino }, replace: true })
+      }
     } else {
       toast.error(res.mensagem)
     }
   }
+
+  // Prefill: abre o diálogo já montado (uma vez por navegação) — data/hora da
+  // verificação, quantidade = soma dos déficits, destino travado no produto
+  // debitado e histórico "Reclassificação de Produtos"; a ORIGEM (conta
+  // crédito) fica livre para o usuário informar.
+  const [prefillAplicado, setPrefillAplicado] = useState(false)
+  useEffect(() => {
+    if (!prefill || prefillAplicado) return
+    setData(prefill.data)
+    setCodigoDestino(prefill.produto)
+    setQuantidade(String(prefill.quantidade))
+    setMotivo(prefill.motivo)
+    setOrigemPrefill('')
+    setCodigoOrigem('')
+    setPrefillAplicado(true)
+    setDialogoAberto(true)
+    window.history.replaceState({}, '')
+  }, [prefill, prefillAplicado])
 
   const totalValor = listaFiltrada
     .filter((a) => a.status === 'ATIVO')
@@ -349,16 +383,21 @@ export default function AjustesPage() {
       <Dialog open={dialogoAberto} onOpenChange={setDialogoAberto}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Novo ajuste em duas pontas</DialogTitle>
+            <DialogTitle>
+              {prefill ? 'Ajuste automático — lançamento gerado' : 'Novo ajuste em duas pontas'}
+            </DialogTitle>
             <DialogDescription>
-              Baixa a quantidade no produto de origem e entra a mesma quantidade no destino, pelo
-              custo médio real do Kardex da origem.
+              {prefill
+                ? 'Débito lançado no produto com saldo negativo (conta 3.3.9.01). Resta apenas informar a conta de crédito (origem), que será creditada pelo mesmo valor.'
+                : 'Baixa a quantidade no produto de origem e entra a mesma quantidade no destino, pelo custo médio real do Kardex da origem.'}
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-3">
             <div className="field">
-              <Label htmlFor="ajuste-data">Data do ajuste</Label>
+              <Label htmlFor="ajuste-data">
+                {prefill ? 'Data/hora da verificação' : 'Data do ajuste'}
+              </Label>
               <Input
                 id="ajuste-data"
                 type="date"
@@ -366,17 +405,26 @@ export default function AjustesPage() {
                 onChange={(e) => setData(e.target.value)}
                 autoComplete="off"
               />
+              {prefill ? (
+                <span className="text-[length:var(--fs-small)] text-[var(--sig-muted)]">
+                  Hora da verificação: {prefill.hora}
+                </span>
+              ) : null}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="field">
-                <Label htmlFor="ajuste-origem">Origem (baixa)</Label>
+                <Label htmlFor="ajuste-origem">
+                  {prefill ? 'Conta de crédito (informe)' : 'Origem (baixa)'}
+                </Label>
                 <Select value={codigoOrigem || 'ESCOLHA'} onValueChange={setCodigoOrigem}>
                   <SelectTrigger id="ajuste-origem" className="w-full">
-                    <SelectValue placeholder="Produto de origem" />
+                    <SelectValue
+                      placeholder={prefill ? 'Informe a conta de crédito' : 'Produto de origem'}
+                    />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ESCOLHA" disabled>
-                      Produto de origem
+                      {prefill ? 'Conta de crédito' : 'Produto de origem'}
                     </SelectItem>
                     {produtos.map((p) => (
                       <SelectItem key={p.codigoInventario} value={p.codigoInventario}>
@@ -387,8 +435,14 @@ export default function AjustesPage() {
                 </Select>
               </div>
               <div className="field">
-                <Label htmlFor="ajuste-destino">Destino (entrada)</Label>
-                <Select value={codigoDestino || 'ESCOLHA'} onValueChange={setCodigoDestino}>
+                <Label htmlFor="ajuste-destino">
+                  {prefill ? 'Débito gerado (produto do Kardex)' : 'Destino (entrada)'}
+                </Label>
+                <Select
+                  value={codigoDestino || 'ESCOLHA'}
+                  onValueChange={setCodigoDestino}
+                  disabled={!!prefill}
+                >
                   <SelectTrigger id="ajuste-destino" className="w-full">
                     <SelectValue placeholder="Produto de destino" />
                   </SelectTrigger>
@@ -440,7 +494,7 @@ export default function AjustesPage() {
               Cancelar
             </Button>
             <Button type="button" onClick={submeter} disabled={!podeProcessar}>
-              Lançar ajuste
+              {prefill ? 'Gravar ajuste' : 'Lançar ajuste'}
             </Button>
           </DialogFooter>
         </DialogContent>

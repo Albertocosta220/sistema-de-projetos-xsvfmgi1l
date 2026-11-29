@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useSigef } from '@/context/SigefContext'
 import { useAuth } from '@/context/AuthContext'
@@ -25,12 +25,18 @@ import {
   Valor,
 } from '@/components/tabelaPadrao'
 import { Pill, dataHoraBR, num, brl } from '@/components/shell'
-import { calcularDeficitsNegativos } from '@/services/ajusteInventarioService'
+import {
+  calcularDeficitsNegativos,
+  dataHoraVerificacaoAgora,
+  montarMotivoReclassificacao,
+  somarDeficitsDoDia,
+} from '@/services/ajusteInventarioService'
 
 export default function KardexPage() {
   const { produtos, kardex, cancelarNFe, reprocessarNotas } = useSigef()
   const { temPermissao } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
 
   // Filtro por produto
   const [produtoSelecionado, setProdutoSelecionado] = useState<string>(
@@ -73,25 +79,58 @@ export default function KardexPage() {
   }, [kardex, produtos, produtoSelecionado])
 
   const produtoComDeficit =
-    produtoSelecionado !== 'TODOS' && deficits.get(produtoSelecionado)?.dias.length
+    produtoSelecionado !== 'TODOS' && (deficits.get(produtoSelecionado)?.saldoFinal ?? 0) < -0.0001
       ? produtoSelecionado
       : ''
+
+  const podeAjustar = temPermissao('acao-aprovar-ajuste')
+
+  /**
+   * Volta do ajuste gravado: rola até a ÚLTIMA linha do produto ajustado e a
+   * destaca por alguns segundos, para o usuário seguir para a próxima flag.
+   */
+  const produtoAjustado = (location.state as { produtoAjustado?: string } | null)?.produtoAjustado
+  const [destaqueProduto, setDestaqueProduto] = useState('')
+  useEffect(() => {
+    if (!produtoAjustado) return
+    setDestaqueProduto(produtoAjustado)
+    window.history.replaceState({}, '')
+    const rolagem = window.setTimeout(() => {
+      const linhas = document.querySelectorAll<HTMLElement>(
+        `[data-produto-kardex="${produtoAjustado}"]`,
+      )
+      linhas[linhas.length - 1]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 150)
+    const limpar = window.setTimeout(() => setDestaqueProduto(''), 6000)
+    return () => {
+      window.clearTimeout(rolagem)
+      window.clearTimeout(limpar)
+    }
+  }, [produtoAjustado])
 
   /** Envia o prefill de ajuste automático para a tela /ajustes. */
   const irParaAjusteAutomatico = (codigo: string) => {
     const d = deficits.get(codigo)
-    if (!d || d.dias.length === 0) {
-      toast.info('Nenhum saldo negativo encontrado para este produto.')
+    if (!d || d.saldoFinal >= -0.0001) {
+      toast.info('Este produto não está mais com saldo negativo no Kardex.')
       return
     }
+    // Valor do ajuste = soma de TODOS os intervalos negativos do Kardex do
+    // produto: lançado como entrada, o saldo acumulado volta a 0,00/positivo.
+    const quantidade = somarDeficitsDoDia(d)
+    if (!(quantidade > 0)) {
+      toast.info('Nenhum saldo negativo a ajustar para este produto.')
+      return
+    }
+    const { data, hora } = dataHoraVerificacaoAgora()
     navigate('/ajustes', {
       state: {
         prefillAjuste: {
           produto: codigo,
-          data: new Date().toISOString().slice(0, 10),
-          hora: new Date().toTimeString().slice(0, 5),
-          quantidade: Number(d.deficitTotal.toFixed(2)),
-          motivo: `Reclassificação de Produtos — ${new Date().toLocaleString('pt-BR')}`,
+          data,
+          hora,
+          quantidade: Number(quantidade.toFixed(2)),
+          motivo: montarMotivoReclassificacao(`${data} ${hora}`),
         },
       },
     })
@@ -318,23 +357,27 @@ export default function KardexPage() {
                     const isSaida = m.tipo === 'SAIDA_VENDA' || m.tipo === 'AJUSTE_INVENTARIO_SAIDA'
                     const isBloqueado = m.bloqueadoSaldoNegativo
                     const isEstornado = m.estornado
-                    // Linha com saldo negativo: destaque + botão "Ajustar automaticamente".
+                    // Linha com saldo negativo: destaque + flag clicável.
                     const saldoNegativo = m.saldoQuantidade < -0.0001
                     const deficitProd = deficits.get(m.codigoInventario)
+                    const emDestaque = destaqueProduto === m.codigoInventario
 
                     return (
                       <TableRow
                         key={m.id}
+                        data-produto-kardex={m.codigoInventario}
                         className={
-                          saldoNegativo
-                            ? 'bg-amber-50 hover:bg-amber-100 border-l-4 border-l-amber-500'
-                            : isBloqueado
-                              ? 'bg-rose-50/80 hover:bg-rose-100/80 border-l-4 border-l-rose-600'
-                              : isEstornado
-                                ? 'bg-slate-100/60 line-through text-slate-400'
-                                : isEntrada
-                                  ? 'hover:bg-emerald-50/30'
-                                  : 'hover:bg-blue-50/30'
+                          emDestaque
+                            ? 'bg-[#EFF6FF] ring-2 ring-inset ring-[#2563EB]'
+                            : saldoNegativo
+                              ? 'bg-amber-50 hover:bg-amber-100 border-l-4 border-l-amber-500'
+                              : isBloqueado
+                                ? 'bg-rose-50/80 hover:bg-rose-100/80 border-l-4 border-l-rose-600'
+                                : isEstornado
+                                  ? 'bg-slate-100/60 line-through text-slate-400'
+                                  : isEntrada
+                                    ? 'hover:bg-emerald-50/30'
+                                    : 'hover:bg-blue-50/30'
                         }
                       >
                         {/* Data */}
@@ -350,27 +393,27 @@ export default function KardexPage() {
                         {/* Documento */}
                         <Td className="whitespace-nowrap">
                           <span className="font-semibold text-slate-800">{m.documentoRef}</span>{' '}
-                          <Pill
-                            tone={
-                              saldoNegativo
-                                ? 't-ambar'
-                                : isBloqueado
-                                  ? 't-vermelho'
-                                  : isEntrada
-                                    ? 't-verde'
-                                    : 't-accent'
-                            }
-                          >
-                            {saldoNegativo
-                              ? 'Saldo negativo'
-                              : isBloqueado
-                                ? 'Bloqueado'
-                                : m.tipo.replace('_', ' ')}
-                          </Pill>
-                          {saldoNegativo && (
-                            <span className="block text-[length:var(--fs-mini)] text-amber-700 mt-0.5">
-                              Déficit acumulado do produto: {num(deficitProd?.deficitTotal ?? 0, 2)}
-                            </span>
+                          {saldoNegativo ? (
+                            // Flag/badge CLICÁVEL da linha: abre o Ajuste
+                            // Automático já preenchido (débito gerado, resta
+                            // só a contrapartida/crédito).
+                            <button
+                              type="button"
+                              aria-label={`Ajustar automaticamente o saldo negativo de ${m.codigoInventario} (déficit ${num(somarDeficitsDoDia(deficitProd), 2)})`}
+                              title={`Saldo negativo — clique para ajustar automaticamente (déficit ${num(somarDeficitsDoDia(deficitProd), 2)})`}
+                              disabled={!podeAjustar}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[length:var(--fs-mini)] font-semibold text-[#2563EB] border border-[#BFDBFE] hover:bg-[#DBEAFE] hover:text-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-[#2563EB] disabled:opacity-50 disabled:cursor-not-allowed motion-reduce:transition-none transition-colors"
+                              onClick={() => irParaAjusteAutomatico(m.codigoInventario)}
+                            >
+                              <Wand2 aria-hidden="true" className="size-3" />
+                              Saldo negativo · {num(somarDeficitsDoDia(deficitProd), 2)}
+                            </button>
+                          ) : (
+                            <Pill
+                              tone={isBloqueado ? 't-vermelho' : isEntrada ? 't-verde' : 't-accent'}
+                            >
+                              {isBloqueado ? 'Bloqueado' : m.tipo.replace('_', ' ')}
+                            </Pill>
                           )}
                         </Td>
 
