@@ -27,6 +27,7 @@ import {
   UserCircle2,
   Users,
   KeyRound,
+  Palette,
 } from 'lucide-react'
 import { useSigef } from '@/context/SigefContext'
 import { useAuth } from '@/context/AuthContext'
@@ -73,6 +74,7 @@ const GRUPOS: NavGroup[] = [
       { to: '/configuracoes', label: 'Configurações', icon: Settings },
       { to: '/usuarios', label: 'Usuários', icon: Users },
       { to: '/perfis', label: 'Perfis de acesso', icon: KeyRound },
+      { to: '/aparencia', label: 'Aparência', icon: Palette },
     ],
   },
 ]

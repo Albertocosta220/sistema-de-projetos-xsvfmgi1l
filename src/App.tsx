@@ -30,20 +30,27 @@ import ConfiguracoesPage from '@/pages/ConfiguracoesPage'
 import UsuariosPage from '@/pages/UsuariosPage'
 import PerfisPage from '@/pages/PerfisPage'
 import NotFound from '@/pages/NotFound'
+import AparenciaPage from '@/pages/AparenciaPage'
 import type { ReactNode } from 'react'
 import { TELA_POR_ROTA } from '@/types/usuario'
+import { aplicarAparenciaSemSalvar, carregarAparencia } from '@/services/aparenciaCore'
 
 /**
  * Rota protegida por tela: exige sessão ativa E permissão da tela no perfil
  * do usuário logado. Sem permissão mostra bloqueio (não crash).
  */
 function RotaProtegida({ children }: { children: ReactNode }) {
-  const { pronto, usuarioAtual, temPermissao } = useAuth()
+  // A sessão (não o usuarioAtual) é o gate de autenticação: usuarioAtual é a
+  // interseção sessão × lista de usuários e fica null enquanto o espelho
+  // local está vazio (F5 com hidratação do PocketBase pendente/indisponível),
+  // o que expulsava usuários logados de volta ao /login. A sessão é validada
+  // no boot; temPermissao já resolve o perfil pelo perfilId da sessão.
+  const { pronto, sessao, temPermissao } = useAuth()
   const location = useLocation()
 
   if (!pronto) return null
 
-  if (!usuarioAtual) return <Navigate to="/login" replace />
+  if (!sessao) return <Navigate to="/login" replace state={{ from: location.pathname }} />
 
   // A permissão é sempre resolvida pela ROTA atual via TELA_POR_ROTA (mapa rota → tela),
   // nunca pela chave passada solta — telas sem chave mapeada ficam livres.
@@ -97,6 +104,7 @@ const ROTAS: { path: string; element: ReactNode }[] = [
   { path: '/configuracoes', element: <ConfiguracoesPage /> },
   { path: '/usuarios', element: <UsuariosPage /> },
   { path: '/perfis', element: <PerfisPage /> },
+  { path: '/aparencia', element: <AparenciaPage /> },
 ]
 
 const TELA_POR_ROTA_ROTULO: Record<string, string> = Object.fromEntries(
@@ -147,18 +155,24 @@ function RotasPorSessao() {
   )
 }
 
-const App = () => (
-  <BrowserRouter>
-    <ErrorBoundary rotulo="do sistema">
-      <AuthProvider>
-        <TooltipProvider>
-          <Toaster />
-          <Sonner position="bottom-right" richColors />
-          <RotasPorSessao />
-        </TooltipProvider>
-      </AuthProvider>
-    </ErrorBoundary>
-  </BrowserRouter>
-)
+const App = () => {
+  // Restaura a aparência salva (tema, fonte, densidade, largura, extensão)
+  // antes da primeira renderização, para não haver flash do tema padrão.
+  aplicarAparenciaSemSalvar(carregarAparencia())
+
+  return (
+    <BrowserRouter>
+      <ErrorBoundary rotulo="do sistema">
+        <AuthProvider>
+          <TooltipProvider>
+            <Toaster />
+            <Sonner position="bottom-right" richColors />
+            <RotasPorSessao />
+          </TooltipProvider>
+        </AuthProvider>
+      </ErrorBoundary>
+    </BrowserRouter>
+  )
+}
 
 export default App

@@ -10,12 +10,15 @@ import { ShieldAlert } from 'lucide-react'
  * mostra um bloqueio amigável — nunca crasha.
  */
 export default function RequireAuth({ children }: { children: ReactNode }) {
-  const { pronto, usuarioAtual, temPermissao } = useAuth()
+  // A sessão (não o usuarioAtual) é o gate: usuarioAtual é a interseção
+  // sessão × lista de usuários e fica null enquanto o espelho local está
+  // vazio (F5 com hidratação pendente), expulsando quem está logado.
+  const { pronto, sessao, temPermissao } = useAuth()
   const location = useLocation()
 
   if (!pronto) return null
 
-  if (!usuarioAtual) {
+  if (!sessao) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />
   }
 

@@ -197,6 +197,59 @@ body {
   --h-topbar: 56px; /* cabeçalho fixo */
   --h-tabbar: 40px; /* barra de abas */
   --h-rodape: 40px; /* rodapé fixo */
+  /* ===== Aparência personalizada (AparenciaPage / aparenciaCore) =====
+     Valores padrão = tema Claro; sobrescritos via JS pelo painel de
+     aparência e restaurados no boot do App. */
+  --sig-accent-tema: #2563eb;
+  --sig-accent-hover-tema: #1d4ed8;
+  --sig-fundo-tema: #f8fafc;
+  --sig-cartao-tema: #ffffff;
+  --sig-texto-tema: #0f172a;
+  --sig-texto-suave-tema: #475569;
+  --sig-borda-tema: #e2e8f0;
+  --sig-sucesso-tema: #067647;
+  --sig-alerta-tema: #b45309;
+  --sig-erro-tema: #b42318;
+  --sig-fonte-tamanho: 16px;
+  --sig-largura: 1400px;
+  --sig-extensao: 1;
+}
+
+/* Temas — mapeiam as variáveis do tema para as que a UI já consome.
+   Overridam :root acima porque aparecem depois, mesma especificidade. */
+:root {
+  --accent: var(--sig-accent-tema);
+  --accent-text: var(--sig-accent-hover-tema);
+  --sig-bg: var(--sig-fundo-tema);
+  --sig-surface: var(--sig-cartao-tema);
+  --petroleo: var(--sig-texto-tema);
+  --sig-muted: var(--sig-texto-suave-tema);
+  --sig-border: var(--sig-borda-tema);
+  --verde: var(--sig-sucesso-tema);
+  --ambar: var(--sig-alerta-tema);
+  --vermelho: var(--sig-erro-tema);
+}
+
+/* Fonte base ajustável (13–22px): rem encolhe/estica a escala inteira que
+   usa rem (Tailwind), sem tocar nos tokens fixos em px acima. */
+html {
+  font-size: var(--sig-fonte-tamanho);
+}
+
+/* Largura máxima do conteúdo por preferência do usuário. */
+main.sig-content {
+  max-width: var(--sig-largura);
+}
+
+/* Extensão vertical (0,6x–2,2x): multiplica o respiro das seções de página
+   e o padding dos cartões. */
+.sig-page {
+  padding-top: calc(var(--sp-5) * var(--sig-extensao));
+  gap: calc(var(--sp-5) * var(--sig-extensao));
+}
+
+.card-s {
+  padding: calc(var(--sp-4) * var(--sig-extensao));
 }
 
 /* Harmonização v2.7 — prevenção de estouro: nenhum filho de flex/grid

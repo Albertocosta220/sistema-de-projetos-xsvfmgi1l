@@ -188,6 +188,70 @@ export function saldoAtualProduto(
   }
 }
 
+// ===== Ajuste automático de saldo negativo (Kardex) =====
+
+export interface DeficitDia {
+  /** Data (YYYY-MM-DD) do dia com intervalos de saldo negativo. */
+  data: string
+  /** Soma de todos os intervalos negativos do dia — quantidade necessária
+   * para o saldo acumulado daquele dia voltar a 0,00 ou positivo. */
+  deficit: number
+}
+
+export interface DeficitProduto {
+  codigoInventario: string
+  dias: DeficitDia[]
+  /** Soma dos déficits de todos os dias com saldo negativo. */
+  deficitTotal: number
+  /** Saldo final (último movimento) do produto no Kardex. */
+  saldoFinal: number
+}
+
+/**
+ * Percorre o Kardex do produto em ordem cronológica e, sempre que o saldo
+ * acumulado mergulha abaixo de zero, contabiliza o "mergulho" (a diferença
+ * entre o quanto precisava antes e depois do movimento) agrupado por dia.
+ */
+export function calcularDeficitsNegativos(
+  kardex: MovimentoKardex[],
+  codigoInventario: string,
+): DeficitProduto {
+  const movs = kardex
+    .filter((k) => k.codigoInventario === codigoInventario)
+    .sort((a, b) => a.dataMovimento.localeCompare(b.dataMovimento))
+
+  const porDia = new Map<string, number>()
+  let saldo = 0
+  movs.forEach((m) => {
+    const anterior = saldo
+    saldo = anterior + (m.quantidadeEntrada || 0) - (m.quantidadeSaida || 0)
+    const precisavaAntes = Math.max(0, -anterior)
+    const precisaDepois = Math.max(0, -saldo)
+    const mergulho = precisaDepois - precisavaAntes
+    if (mergulho > 0.0000001) {
+      const dia = m.dataMovimento.slice(0, 10)
+      porDia.set(dia, (porDia.get(dia) || 0) + mergulho)
+    }
+  })
+
+  const dias = [...porDia.entries()]
+    .map(([data, deficit]) => ({ data, deficit: Number(deficit.toFixed(6)) }))
+    .sort((a, b) => a.data.localeCompare(b.data))
+
+  const ultimo = movs[movs.length - 1]
+  return {
+    codigoInventario,
+    dias,
+    deficitTotal: Number(dias.reduce((s, d) => s + d.deficit, 0).toFixed(6)),
+    saldoFinal: ultimo ? ultimo.saldoQuantidade : 0,
+  }
+}
+
+/** Déficit do dia (YYYY-MM-DD) — soma dos intervalos negativos daquele dia. */
+export function deficitDoDia(deficit: DeficitProduto, data: string): number {
+  return deficit.dias.find((d) => d.data === data)?.deficit ?? 0
+}
+
 // ===== Validações =====
 
 export type ValidacaoAjuste = { ok: true; motivo?: undefined } | { ok: false; motivo: string }

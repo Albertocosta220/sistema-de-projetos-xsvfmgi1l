@@ -1,6 +1,9 @@
-import React, { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
 import { useSigef } from '@/context/SigefContext'
-import { AlertOctagon, Download, FileSpreadsheet, Filter, RotateCcw } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
+import { AlertOctagon, Download, FileSpreadsheet, Filter, RotateCcw, Wand2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -22,9 +25,12 @@ import {
   Valor,
 } from '@/components/tabelaPadrao'
 import { Pill, dataHoraBR, num, brl } from '@/components/shell'
+import { calcularDeficitsNegativos } from '@/services/ajusteInventarioService'
 
 export default function KardexPage() {
   const { produtos, kardex, cancelarNFe, reprocessarNotas } = useSigef()
+  const { temPermissao } = useAuth()
+  const navigate = useNavigate()
 
   // Filtro por produto
   const [produtoSelecionado, setProdutoSelecionado] = useState<string>(
@@ -53,6 +59,43 @@ export default function KardexPage() {
   const totValorEntrada = movsFiltrados.reduce((s, m) => s + (m.valorTotalEntrada || 0), 0)
   const totQtdSaida = movsFiltrados.reduce((s, m) => s + (m.quantidadeSaida || 0), 0)
   const totValorSaida = movsFiltrados.reduce((s, m) => s + (m.valorTotalSaida || 0), 0)
+
+  // Ajuste automático: déficits por produto a partir do Kardex real.
+  const deficits = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof calcularDeficitsNegativos>>()
+    ;(produtoSelecionado === 'TODOS'
+      ? produtos
+      : produtos.filter((p) => p.codigoInventario === produtoSelecionado)
+    ).forEach((p) => {
+      map.set(p.codigoInventario, calcularDeficitsNegativos(kardex, p.codigoInventario))
+    })
+    return map
+  }, [kardex, produtos, produtoSelecionado])
+
+  const produtoComDeficit =
+    produtoSelecionado !== 'TODOS' && deficits.get(produtoSelecionado)?.dias.length
+      ? produtoSelecionado
+      : ''
+
+  /** Envia o prefill de ajuste automático para a tela /ajustes. */
+  const irParaAjusteAutomatico = (codigo: string) => {
+    const d = deficits.get(codigo)
+    if (!d || d.dias.length === 0) {
+      toast.info('Nenhum saldo negativo encontrado para este produto.')
+      return
+    }
+    navigate('/ajustes', {
+      state: {
+        prefillAjuste: {
+          produto: codigo,
+          data: new Date().toISOString().slice(0, 10),
+          hora: new Date().toTimeString().slice(0, 5),
+          quantidade: Number(d.deficitTotal.toFixed(2)),
+          motivo: `Reclassificação de Produtos — ${new Date().toLocaleString('pt-BR')}`,
+        },
+      },
+    })
+  }
 
   // Exportar extrato Kardex em CSV
   const exportarKardexCsv = () => {
@@ -191,6 +234,19 @@ export default function KardexPage() {
                 {brl(saldoValorAtual)}
               </strong>
             </div>
+
+            {produtoComDeficit && (
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 text-xs gap-1.5"
+                disabled={!temPermissao('acao-aprovar-ajuste')}
+                onClick={() => irParaAjusteAutomatico(produtoComDeficit)}
+              >
+                <Wand2 aria-hidden="true" className="size-3.5" />
+                Ajustar automaticamente
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -245,12 +301,13 @@ export default function KardexPage() {
                   <Th className="text-right bg-slate-100">Saldo físico</Th>
                   <Th className="text-right bg-slate-100 text-blue-800">Custo médio (CMP)</Th>
                   <Th className="text-right bg-slate-100">Saldo valor total</Th>
+                  <Th className="text-right">Ação</Th>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {movsFiltrados.length === 0 ? (
                   <TrVazio
-                    colSpan={12}
+                    colSpan={13}
                     mensagem="Nenhuma movimentação para o produto selecionado."
                     acao="Importe uma NF-e em Importar, ou selecione “Todos os Produtos” para ver a visão geral."
                   />
@@ -261,18 +318,23 @@ export default function KardexPage() {
                     const isSaida = m.tipo === 'SAIDA_VENDA' || m.tipo === 'AJUSTE_INVENTARIO_SAIDA'
                     const isBloqueado = m.bloqueadoSaldoNegativo
                     const isEstornado = m.estornado
+                    // Linha com saldo negativo: destaque + botão "Ajustar automaticamente".
+                    const saldoNegativo = m.saldoQuantidade < -0.0001
+                    const deficitProd = deficits.get(m.codigoInventario)
 
                     return (
                       <TableRow
                         key={m.id}
                         className={
-                          isBloqueado
-                            ? 'bg-rose-50/80 hover:bg-rose-100/80 border-l-4 border-l-rose-600'
-                            : isEstornado
-                              ? 'bg-slate-100/60 line-through text-slate-400'
-                              : isEntrada
-                                ? 'hover:bg-emerald-50/30'
-                                : 'hover:bg-blue-50/30'
+                          saldoNegativo
+                            ? 'bg-amber-50 hover:bg-amber-100 border-l-4 border-l-amber-500'
+                            : isBloqueado
+                              ? 'bg-rose-50/80 hover:bg-rose-100/80 border-l-4 border-l-rose-600'
+                              : isEstornado
+                                ? 'bg-slate-100/60 line-through text-slate-400'
+                                : isEntrada
+                                  ? 'hover:bg-emerald-50/30'
+                                  : 'hover:bg-blue-50/30'
                         }
                       >
                         {/* Data */}
@@ -289,10 +351,27 @@ export default function KardexPage() {
                         <Td className="whitespace-nowrap">
                           <span className="font-semibold text-slate-800">{m.documentoRef}</span>{' '}
                           <Pill
-                            tone={isBloqueado ? 't-vermelho' : isEntrada ? 't-verde' : 't-accent'}
+                            tone={
+                              saldoNegativo
+                                ? 't-ambar'
+                                : isBloqueado
+                                  ? 't-vermelho'
+                                  : isEntrada
+                                    ? 't-verde'
+                                    : 't-accent'
+                            }
                           >
-                            {isBloqueado ? 'Bloqueado' : m.tipo.replace('_', ' ')}
+                            {saldoNegativo
+                              ? 'Saldo negativo'
+                              : isBloqueado
+                                ? 'Bloqueado'
+                                : m.tipo.replace('_', ' ')}
                           </Pill>
+                          {saldoNegativo && (
+                            <span className="block text-[length:var(--fs-mini)] text-amber-700 mt-0.5">
+                              Déficit acumulado do produto: {num(deficitProd?.deficitTotal ?? 0, 2)}
+                            </span>
+                          )}
                         </Td>
 
                         {/* Histórico */}
@@ -322,7 +401,11 @@ export default function KardexPage() {
                         </TdNum>
 
                         {/* Saldo resultante CMP */}
-                        <TdNum className="bg-slate-50 font-bold text-slate-900">
+                        <TdNum
+                          className={`bg-slate-50 font-bold ${
+                            saldoNegativo ? 'text-rose-700' : 'text-slate-900'
+                          }`}
+                        >
                           <Valor v={m.saldoQuantidade} fmt={(n) => num(n, 2)} />
                         </TdNum>
                         <TdNum className="bg-slate-50 font-bold text-blue-900">
@@ -331,6 +414,28 @@ export default function KardexPage() {
                         <TdNum className="bg-slate-50 font-bold text-slate-900">
                           <Valor v={m.saldoValorTotal} fmt={brl} />
                         </TdNum>
+
+                        {/* Ação */}
+                        <Td className="whitespace-nowrap text-right">
+                          {saldoNegativo && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-xs gap-1"
+                              disabled={!temPermissao('acao-aprovar-ajuste')}
+                              title={
+                                temPermissao('acao-aprovar-ajuste')
+                                  ? 'Abrir ajuste em duas pontas pré-preenchido'
+                                  : 'Sem permissão para processar ajustes'
+                              }
+                              onClick={() => irParaAjusteAutomatico(m.codigoInventario)}
+                            >
+                              <Wand2 aria-hidden="true" className="size-3.5" />
+                              Ajustar automaticamente
+                            </Button>
+                          )}
+                        </Td>
                       </TableRow>
                     )
                   })
@@ -356,6 +461,7 @@ export default function KardexPage() {
                   <TdNum className="bg-slate-100 font-bold">
                     <Valor v={saldoValorAtual} fmt={brl} />
                   </TdNum>
+                  <TdTotal valor={saldoValorAtual} fmt={brl} />
                 </TrTotais>
               )}
             </Table>
