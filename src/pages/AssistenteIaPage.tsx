@@ -125,7 +125,6 @@ export default function AssistenteIaPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Assistente local"
         titulo="Assistente IA"
         subtitulo="Assistente local baseado em regras, não um modelo de linguagem. Responde com cálculos sobre os dados locais."
       />

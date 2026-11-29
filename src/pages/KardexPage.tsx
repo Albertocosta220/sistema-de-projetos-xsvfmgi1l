@@ -1,32 +1,8 @@
 import React, { useState } from 'react'
 import { useSigef } from '@/context/SigefContext'
-import {
-  AlertOctagon,
-  AlertTriangle,
-  ArrowDownRight,
-  ArrowUpRight,
-  Ban,
-  Calendar,
-  CheckCircle2,
-  Coins,
-  Download,
-  FileSpreadsheet,
-  Filter,
-  History,
-  Package,
-  RotateCcw,
-} from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { AlertOctagon, Download, FileSpreadsheet, Filter, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Select,
   SelectContent,
@@ -34,6 +10,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Table, TableBody, TableHeader, TableRow } from '@/components/ui/table'
+import {
+  TabelaWrap,
+  Td,
+  TdNum,
+  Th,
+  TrTotais,
+  TdTotal,
+  TrVazio,
+  Valor,
+} from '@/components/tabelaPadrao'
+import { Pill, dataHoraBR, num, brl } from '@/components/shell'
 
 export default function KardexPage() {
   const { produtos, kardex, cancelarNFe, reprocessarNotas } = useSigef()
@@ -57,7 +45,7 @@ export default function KardexPage() {
   const custoMedioAtual = ultimoMov ? ultimoMov.custoMedioUnitario : 0
   const saldoValorAtual = ultimoMov ? ultimoMov.saldoValorTotal : 0
 
-  const saídasBloqueadasProd = movsFiltrados.filter((m) => m.bloqueadoSaldoNegativo).length
+  const saidasBloqueadasProd = movsFiltrados.filter((m) => m.bloqueadoSaldoNegativo).length
 
   // Totais do extrato exibido (respeitam o filtro de produto): entradas e saídas
   // somadas; saldo final = último movimento. Bloqueadas/estornadas não somam valor.
@@ -115,14 +103,14 @@ export default function KardexPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Cabeçalho */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-lg font-bold tracking-tight text-slate-900">
             Kardex Fiscal — Custo Médio Ponderado (CMP)
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500">
+          <p className="text-xs text-slate-500 max-w-[70ch]">
             Extrato cronológico com replay de movimentações, dedução de tributos, bloqueio de saídas
             negativas e recálculo após estorno
           </p>
@@ -152,7 +140,7 @@ export default function KardexPage() {
       </div>
 
       {/* Barra de Filtro e Resumo do Produto */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Filter className="size-4 text-slate-500 shrink-0" />
           <div className="w-full sm:w-80">
@@ -182,30 +170,25 @@ export default function KardexPage() {
         </div>
 
         {prodAtual && produtoSelecionado !== 'TODOS' && (
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg">
-              <span className="text-slate-500">Saldo Físico:</span>{' '}
-              <strong className="text-slate-900 font-mono">
-                {saldoQtdAtual.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}{' '}
-                {prodAtual.unidade}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+            <div>
+              <span className="block text-[var(--sig-muted)]">Saldo físico</span>
+              <strong className="text-slate-900 font-mono tabular-nums text-sm">
+                {num(saldoQtdAtual, 3)} {prodAtual.unidade}
               </strong>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg">
-              <span className="text-slate-500">Custo Médio Vigente:</span>{' '}
-              <strong className="text-blue-700 font-mono">
-                {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
-                  custoMedioAtual,
-                )}
+            <div>
+              <span className="block text-[var(--sig-muted)]">Custo médio vigente</span>
+              <strong className="text-blue-700 font-mono tabular-nums text-sm">
+                {brl(custoMedioAtual)}
               </strong>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg">
-              <span className="text-slate-500">Valor Total Escriturado:</span>{' '}
-              <strong className="text-emerald-700 font-mono">
-                {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
-                  saldoValorAtual,
-                )}
+            <div>
+              <span className="block text-[var(--sig-muted)]">Valor total escriturado</span>
+              <strong className="text-slate-900 font-mono tabular-nums text-sm">
+                {brl(saldoValorAtual)}
               </strong>
             </div>
           </div>
@@ -213,15 +196,15 @@ export default function KardexPage() {
       </div>
 
       {/* Alerta de Saídas Bloqueadas */}
-      {saídasBloqueadasProd > 0 && (
+      {saidasBloqueadasProd > 0 && (
         <div
           role="alert"
-          className="p-4 bg-rose-50 border border-rose-300 rounded-xl flex items-start gap-3 text-rose-900"
+          className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-3 text-rose-900"
         >
           <AlertOctagon className="size-5 text-rose-600 shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm">
             <span className="font-bold">
-              Atenção: Identificada(s) {saídasBloqueadasProd} tentativa(s) de saída com saldo
+              Atenção: identificada(s) {saidasBloqueadasProd} tentativa(s) de saída com saldo
               insuficiente (Regra A03)!
             </span>
             <p className="text-rose-800 mt-0.5">
@@ -236,9 +219,9 @@ export default function KardexPage() {
       {/* Tabela do Kardex */}
       <Card className="border-slate-200">
         <CardHeader className="pb-3">
-          <CardTitle className="text-base font-bold flex items-center gap-2">
+          <CardTitle className="text-sm font-bold flex items-center gap-2">
             <FileSpreadsheet className="size-4 text-blue-700" />
-            Extrato de Movimentações Cronológicas ({movsFiltrados.length} lançamentos)
+            Extrato de movimentações cronológicas ({movsFiltrados.length} lançamentos)
           </CardTitle>
           <CardDescription className="text-xs">
             Cada entrada recalcula o Custo Médio Unitário com base no valor líquido de tributos
@@ -246,41 +229,33 @@ export default function KardexPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {movsFiltrados.length === 0 ? (
-            <div className="text-center py-12 text-slate-500 text-xs">
-              Nenhuma movimentação para o produto selecionado.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="text-xs">
-                    <TableHead>Data / Hora</TableHead>
-                    <TableHead>Produto</TableHead>
-                    <TableHead>Tipo / Documento</TableHead>
-                    <TableHead>Histórico do Movimento</TableHead>
-                    <TableHead className="text-right bg-emerald-50/50">Qtd Entrada</TableHead>
-                    <TableHead className="text-right bg-emerald-50/50">Custo Unit</TableHead>
-                    <TableHead className="text-right bg-emerald-50/50 font-bold">
-                      Total Entrada
-                    </TableHead>
-                    <TableHead className="text-right bg-blue-50/50">Qtd Saída</TableHead>
-                    <TableHead className="text-right bg-blue-50/50 font-bold">
-                      Total Saída
-                    </TableHead>
-                    <TableHead className="text-right bg-slate-100 font-bold">
-                      Saldo Físico
-                    </TableHead>
-                    <TableHead className="text-right bg-slate-100 font-bold text-blue-800">
-                      Custo Médio (CMP)
-                    </TableHead>
-                    <TableHead className="text-right bg-slate-100 font-bold">
-                      Saldo Valor Total
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {movsFiltrados.map((m) => {
+          <TabelaWrap>
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <Th>Data / hora</Th>
+                  <Th>Produto</Th>
+                  <Th>Tipo / documento</Th>
+                  <Th>Histórico do movimento</Th>
+                  <Th className="text-right bg-emerald-50/50">Qtd entrada</Th>
+                  <Th className="text-right bg-emerald-50/50">Custo unit</Th>
+                  <Th className="text-right bg-emerald-50/50">Total entrada</Th>
+                  <Th className="text-right bg-blue-50/50">Qtd saída</Th>
+                  <Th className="text-right bg-blue-50/50">Total saída</Th>
+                  <Th className="text-right bg-slate-100">Saldo físico</Th>
+                  <Th className="text-right bg-slate-100 text-blue-800">Custo médio (CMP)</Th>
+                  <Th className="text-right bg-slate-100">Saldo valor total</Th>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {movsFiltrados.length === 0 ? (
+                  <TrVazio
+                    colSpan={12}
+                    mensagem="Nenhuma movimentação para o produto selecionado."
+                    acao="Importe uma NF-e em Importar, ou selecione “Todos os Produtos” para ver a visão geral."
+                  />
+                ) : (
+                  movsFiltrados.map((m) => {
                     const isEntrada =
                       m.tipo === 'ENTRADA_COMPRA' || m.tipo === 'AJUSTE_INVENTARIO_ENTRADA'
                     const isSaida = m.tipo === 'SAIDA_VENDA' || m.tipo === 'AJUSTE_INVENTARIO_SAIDA'
@@ -290,7 +265,7 @@ export default function KardexPage() {
                     return (
                       <TableRow
                         key={m.id}
-                        className={`text-xs ${
+                        className={
                           isBloqueado
                             ? 'bg-rose-50/80 hover:bg-rose-100/80 border-l-4 border-l-rose-600'
                             : isEstornado
@@ -298,146 +273,93 @@ export default function KardexPage() {
                               : isEntrada
                                 ? 'hover:bg-emerald-50/30'
                                 : 'hover:bg-blue-50/30'
-                        }`}
+                        }
                       >
                         {/* Data */}
-                        <TableCell className="whitespace-nowrap font-mono text-[11px]">
-                          {new Date(m.dataMovimento).toLocaleDateString('pt-BR', {
-                            day: '2-digit',
-                            month: '2-digit',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </TableCell>
+                        <Td className="whitespace-nowrap font-mono tabular-nums text-[var(--sig-muted)]">
+                          {dataHoraBR(m.dataMovimento)}
+                        </Td>
 
                         {/* Produto */}
-                        <TableCell className="font-mono font-bold text-blue-800">
+                        <Td className="whitespace-nowrap font-mono font-bold text-blue-800">
                           {m.codigoInventario}
-                        </TableCell>
+                        </Td>
 
                         {/* Documento */}
-                        <TableCell className="whitespace-nowrap">
-                          <div className="font-semibold text-slate-800">{m.documentoRef}</div>
-                          <Badge
-                            variant={
-                              isBloqueado ? 'destructive' : isEntrada ? 'outline' : 'secondary'
-                            }
-                            className="text-[9px] px-1 py-0 uppercase"
+                        <Td className="whitespace-nowrap">
+                          <span className="font-semibold text-slate-800">{m.documentoRef}</span>{' '}
+                          <Pill
+                            tone={isBloqueado ? 't-vermelho' : isEntrada ? 't-verde' : 't-accent'}
                           >
-                            {isBloqueado ? 'BLOQUEADO' : m.tipo.replace('_', ' ')}
-                          </Badge>
-                        </TableCell>
+                            {isBloqueado ? 'Bloqueado' : m.tipo.replace('_', ' ')}
+                          </Pill>
+                        </Td>
 
                         {/* Histórico */}
-                        <TableCell
-                          className="max-w-[200px] truncate text-slate-700"
-                          title={m.historico}
-                        >
+                        <Td className="max-w-[220px] truncate text-slate-700" title={m.historico}>
                           {m.historico}
-                        </TableCell>
+                        </Td>
 
                         {/* Entrada */}
-                        <TableCell className="text-right font-mono bg-emerald-50/30 text-emerald-800">
-                          {m.quantidadeEntrada > 0 ? m.quantidadeEntrada.toFixed(2) : '-'}
-                        </TableCell>
-                        <TableCell className="text-right font-mono bg-emerald-50/30 text-slate-600">
-                          {m.custoUnitarioEntrada > 0 ? m.custoUnitarioEntrada.toFixed(4) : '-'}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-bold bg-emerald-50/30 text-emerald-900">
-                          {m.valorTotalEntrada > 0
-                            ? new Intl.NumberFormat('pt-BR', {
-                                style: 'currency',
-                                currency: 'BRL',
-                              }).format(m.valorTotalEntrada)
-                            : '-'}
-                        </TableCell>
+                        <TdNum className="bg-emerald-50/30 text-emerald-800">
+                          {m.quantidadeEntrada > 0 ? num(m.quantidadeEntrada, 2) : '—'}
+                        </TdNum>
+                        <TdNum className="bg-emerald-50/30 text-slate-600">
+                          {m.custoUnitarioEntrada > 0 ? num(m.custoUnitarioEntrada, 4) : '—'}
+                        </TdNum>
+                        <TdNum className="bg-emerald-50/30 font-bold text-emerald-900">
+                          {m.valorTotalEntrada > 0 ? brl(m.valorTotalEntrada) : '—'}
+                        </TdNum>
 
                         {/* Saída */}
-                        <TableCell
-                          className={`text-right font-mono bg-blue-50/30 ${
-                            isBloqueado ? 'text-rose-700 font-bold' : 'text-blue-800'
-                          }`}
+                        <TdNum
+                          className={`bg-blue-50/30 ${isBloqueado ? 'text-rose-700 font-bold' : 'text-blue-800'}`}
                         >
-                          {m.quantidadeSaida > 0 ? m.quantidadeSaida.toFixed(2) : '-'}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-bold bg-blue-50/30 text-blue-900">
-                          {m.valorTotalSaida > 0
-                            ? new Intl.NumberFormat('pt-BR', {
-                                style: 'currency',
-                                currency: 'BRL',
-                              }).format(m.valorTotalSaida)
-                            : '-'}
-                        </TableCell>
+                          {m.quantidadeSaida > 0 ? num(m.quantidadeSaida, 2) : '—'}
+                        </TdNum>
+                        <TdNum className="bg-blue-50/30 font-bold text-blue-900">
+                          {m.valorTotalSaida > 0 ? brl(m.valorTotalSaida) : '—'}
+                        </TdNum>
 
-                        {/* Saldo Resultante CMP */}
-                        <TableCell className="text-right font-mono font-bold bg-slate-100/70 text-slate-900">
-                          {m.saldoQuantidade.toFixed(2)}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-bold bg-slate-100/70 text-blue-900">
-                          {new Intl.NumberFormat('pt-BR', {
-                            style: 'currency',
-                            currency: 'BRL',
-                          }).format(m.custoMedioUnitario)}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-extrabold bg-slate-100/70 text-slate-900">
-                          {new Intl.NumberFormat('pt-BR', {
-                            style: 'currency',
-                            currency: 'BRL',
-                          }).format(m.saldoValorTotal)}
-                        </TableCell>
+                        {/* Saldo resultante CMP */}
+                        <TdNum className="bg-slate-50 font-bold text-slate-900">
+                          <Valor v={m.saldoQuantidade} fmt={(n) => num(n, 2)} />
+                        </TdNum>
+                        <TdNum className="bg-slate-50 font-bold text-blue-900">
+                          {brl(m.custoMedioUnitario)}
+                        </TdNum>
+                        <TdNum className="bg-slate-50 font-bold text-slate-900">
+                          <Valor v={m.saldoValorTotal} fmt={brl} />
+                        </TdNum>
                       </TableRow>
                     )
-                  })}
-                </TableBody>
-                <tfoot>
-                  <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold text-xs">
-                    <td className="py-2 px-2 whitespace-nowrap" colSpan={4}>
-                      Totais do extrato ({movsFiltrados.length} lançamentos)
-                    </td>
-                    <td className="py-2 px-2 text-right font-mono whitespace-nowrap text-emerald-800 bg-emerald-50/50">
-                      {totQtdEntrada.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
-                    </td>
-                    <td className="py-2 px-2 bg-emerald-50/50" />
-                    <td className="py-2 px-2 text-right font-mono whitespace-nowrap text-emerald-900 bg-emerald-50/50">
-                      {new Intl.NumberFormat('pt-BR', {
-                        style: 'currency',
-                        currency: 'BRL',
-                      }).format(totValorEntrada)}
-                    </td>
-                    <td className="py-2 px-2 text-right font-mono whitespace-nowrap text-blue-800 bg-blue-50/50">
-                      {totQtdSaida.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
-                    </td>
-                    <td className="py-2 px-2 text-right font-mono whitespace-nowrap text-blue-900 bg-blue-50/50">
-                      {new Intl.NumberFormat('pt-BR', {
-                        style: 'currency',
-                        currency: 'BRL',
-                      }).format(totValorSaida)}
-                    </td>
-                    <td className="py-2 px-2 text-right font-mono whitespace-nowrap bg-slate-100">
-                      {saldoQtdAtual.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
-                    </td>
-                    <td className="py-2 px-2 text-right font-mono whitespace-nowrap text-blue-900 bg-slate-100">
-                      {new Intl.NumberFormat('pt-BR', {
-                        style: 'currency',
-                        currency: 'BRL',
-                      }).format(custoMedioAtual)}
-                    </td>
-                    <td
-                      className={`py-2 px-2 text-right font-mono whitespace-nowrap bg-slate-100 ${
-                        saldoValorAtual < 0 ? 'text-rose-700' : 'text-slate-900'
-                      }`}
-                    >
-                      {new Intl.NumberFormat('pt-BR', {
-                        style: 'currency',
-                        currency: 'BRL',
-                      }).format(saldoValorAtual)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </Table>
-            </div>
-          )}
+                  })
+                )}
+              </TableBody>
+              {movsFiltrados.length > 0 && (
+                <TrTotais colSpan={4} titulo={`Totais do extrato (${movsFiltrados.length})`}>
+                  <TdNum className="bg-emerald-50/50 text-emerald-800">
+                    {num(totQtdEntrada, 3)}
+                  </TdNum>
+                  <TdNum className="bg-emerald-50/50" />
+                  <TdNum className="bg-emerald-50/50 font-bold text-emerald-900">
+                    {brl(totValorEntrada)}
+                  </TdNum>
+                  <TdNum className="bg-blue-50/50 text-blue-800">{num(totQtdSaida, 3)}</TdNum>
+                  <TdNum className="bg-blue-50/50 font-bold text-blue-900">
+                    {brl(totValorSaida)}
+                  </TdNum>
+                  <TdNum className="bg-slate-100">{num(saldoQtdAtual, 3)}</TdNum>
+                  <TdNum className="bg-slate-100 font-bold text-blue-900">
+                    {brl(custoMedioAtual)}
+                  </TdNum>
+                  <TdNum className="bg-slate-100 font-bold">
+                    <Valor v={saldoValorAtual} fmt={brl} />
+                  </TdNum>
+                </TrTotais>
+              )}
+            </Table>
+          </TabelaWrap>
         </CardContent>
       </Card>
     </div>

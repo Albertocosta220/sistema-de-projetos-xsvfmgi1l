@@ -52,7 +52,6 @@ export default function BlocoKPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Bloco K — perfil atacadista"
         titulo="Bloco K"
         subtitulo="Prévia dos registros K100/K200 (produção e estoque) e conciliação com o Bloco H da competência."
         acoes={<SeletorCompetencia />}

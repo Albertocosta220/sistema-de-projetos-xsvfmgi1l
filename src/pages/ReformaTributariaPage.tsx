@@ -102,7 +102,6 @@ export default function ReformaTributariaPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Página técnica"
         titulo="Reforma Tributária"
         subtitulo="Cronologia, impactos no sistema e checklist da fase-teste (EC 132/2023, LC 214/2025)."
       />

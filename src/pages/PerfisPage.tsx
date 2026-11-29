@@ -84,7 +84,6 @@ export default function PerfisPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Sistema"
         titulo="Perfis de acesso"
         subtitulo="Defina quais telas e ações cada perfil pode usar. O perfil Administrador sempre tem acesso total."
       />

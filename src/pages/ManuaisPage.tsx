@@ -203,7 +203,6 @@ export default function ManuaisPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Sistema"
         titulo="Manuais"
         subtitulo={`Rotinas operacionais e fiscais do SIGEF-ME passo a passo — base de apoio da equipe de ${empresaAtiva.nomeFantasia}.`}
       />

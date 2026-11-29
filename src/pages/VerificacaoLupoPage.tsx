@@ -58,7 +58,6 @@ export default function VerificacaoLupoPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Sistema"
         titulo="Verificação (Lupo)"
         subtitulo={`Bateria automática de consistência sobre os dados de ${empresaAtiva.nomeFantasia}. Somente leitura — nada é alterado.`}
         acoes={

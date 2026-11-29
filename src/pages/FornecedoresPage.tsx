@@ -241,7 +241,6 @@ export default function FornecedoresPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Parceiros"
         titulo="Fornecedores"
         subtitulo="Emitentes ideais detectados nas NF-e importadas, com atalho para o de-para de dois campos."
         acoes={

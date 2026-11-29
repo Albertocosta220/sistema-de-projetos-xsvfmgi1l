@@ -131,7 +131,6 @@ export default function RegrasCfopPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Matriz fiscal"
         titulo="Regras CFOP"
         subtitulo="Define se cada natureza de movimento entra no Bloco K e qual o tratamento fiscal."
         acoes={

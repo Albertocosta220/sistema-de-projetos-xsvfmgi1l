@@ -48,7 +48,6 @@ export default function ConfiguracoesPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Sistema"
         titulo="Configurações"
         subtitulo="Parâmetros gerais do SIGEF-ME. Os valores ficam salvos neste navegador (localStorage)."
       />

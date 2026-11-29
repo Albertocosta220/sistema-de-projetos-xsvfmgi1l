@@ -1,13 +1,11 @@
 import React from 'react'
 
-/** Cabeçalho de página no estilo do anexo: eyebrow pill + h1 + subtítulo. */
+/** Cabeçalho de página: h1 + subtítulo + ações. */
 export function PageHead({
-  eyebrow,
   titulo,
   subtitulo,
   acoes,
 }: {
-  eyebrow: string
   titulo: string
   subtitulo?: string
   acoes?: React.ReactNode
@@ -15,7 +13,6 @@ export function PageHead({
   return (
     <div className="page-head flex flex-col sm:flex-row sm:items-end justify-between gap-3">
       <div>
-        <span className="eyebrow-pill">{eyebrow}</span>
         <h1>{titulo}</h1>
         {subtitulo ? <p>{subtitulo}</p> : null}
       </div>

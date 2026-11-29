@@ -113,7 +113,6 @@ export default function AjustesPage() {
   return (
     <div className="sig-page">
       <PageHead
-        eyebrow="Operacional"
         titulo="Ajustes"
         subtitulo="Ajuste de inventário em duas pontas: baixa na origem + entrada no destino, partida dobrada nas contas 3.3.9.01 / 3.3.9.02."
         acoes={

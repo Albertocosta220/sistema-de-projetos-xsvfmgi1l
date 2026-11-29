@@ -55,7 +55,6 @@ export default function UsuariosPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Sistema"
         titulo="Usuários"
         subtitulo="Cadastre e gerencie os usuários que acessam o sistema e seus perfis de permissão."
       />

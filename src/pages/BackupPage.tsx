@@ -56,7 +56,6 @@ export default function BackupPage() {
   return (
     <div>
       <PageHead
-        eyebrow="Segurança dos dados"
         titulo="Backup"
         subtitulo={`Exportação, importação e histórico das últimas versões dos dados de ${empresaAtiva.nomeFantasia}.`}
       />

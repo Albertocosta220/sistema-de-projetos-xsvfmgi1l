@@ -380,30 +380,17 @@ sigef-shell,
   font-weight: 700;
   color: var(--petroleo);
 }
+/* Conteúdo fluido até 1560px: em telas largas as tabelas densas ganham
+   colunas em vez de margens enormes. */
 .sig-content {
   padding: var(--sp-5) var(--sp-5) var(--sp-10);
-  max-width: 1200px;
+  max-width: 1560px;
   width: 100%;
   margin: 0 auto;
 }
 
 .page-head {
   margin-bottom: var(--sp-4);
-}
-.eyebrow-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-mini);
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border: 1px solid #bfdbfe;
-  border-radius: 999px;
-  padding: 3px 10px;
-  margin-bottom: var(--sp-2);
 }
 .page-head h1 {
   font-size: clamp(22px, 3vw, 30px);
@@ -473,10 +460,9 @@ sigef-shell,
 }
 .kpi-b .kpi-label {
   display: block;
-  font-size: var(--fs-mini);
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  /* Rótulo de KPI sentence case 12px — sem caixa alta nem tracking */
+  font-size: 12px;
+  font-weight: 600;
   color: var(--sig-muted);
   margin-bottom: 2px;
 }
@@ -534,15 +520,20 @@ main table [class*='text-[13px]'] {
   font-size: var(--fs-body) !important;
 }
 main thead th {
+  /* Cabeçalho de tabela sentence case 12px — sem caixa alta nem tracking */
   text-align: left;
-  font-size: var(--fs-mini);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: normal;
+  text-transform: none;
   color: var(--sig-muted);
-  font-weight: 700;
+  font-weight: 600;
   border-bottom: 1px solid var(--sig-border);
   padding: var(--sp-2) var(--sp-2);
   background: #f8fafc;
+}
+main thead th.text-right,
+main thead th[class*='text-right'] {
+  text-align: right;
 }
 main tbody td {
   border-bottom: 1px solid #f1f5f9;

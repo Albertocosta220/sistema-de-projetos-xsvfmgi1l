@@ -46,7 +46,6 @@ export default function InventarioNegativoPage() {
   return (
     <div className="sig-page">
       <PageHead
-        eyebrow="Inventário"
         titulo="Inventário Negativo"
         subtitulo="Inventário da competência ativa separado em saldo positivo e saldo negativo, com o saldo real nota a nota (Kardex CMP)."
         acoes={<SeletorCompetencia />}

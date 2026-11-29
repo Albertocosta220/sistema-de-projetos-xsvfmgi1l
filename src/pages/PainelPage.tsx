@@ -25,14 +25,8 @@ import { OnboardingPrimeiraEmpresa } from '@/components/OnboardingPrimeiraEmpres
 import { brl, num } from '@/components/shell'
 import { saldoAtualProduto } from '@/services/ajusteInventarioService'
 import { carregarConfiguracoes } from '@/services/configuracoesService'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { Table, TableBody, TableHeader, TableRow } from '@/components/ui/table'
+import { TabelaWrap, Td, TdNum, Th, TrVazio, TrTotais, TdTotal } from '@/components/tabelaPadrao'
 
 /** KPI clicável do dashboard de totais (estilo kpi-b do shell, com navegação). */
 function KpiTotal({
@@ -342,19 +336,21 @@ export default function PainelPage() {
             </CardHeader>
             <CardContent>
               {produtos.length === 0 ? (
-                <div className="text-center py-8 text-slate-500 text-sm">
-                  Nenhum produto cadastrado para esta empresa.
-                </div>
+                <TrVazio
+                  colSpan={5}
+                  mensagem="Nenhum produto cadastrado para esta empresa."
+                  acao="Cadastre em Produtos ou importe uma NF-e em Importar para começar."
+                />
               ) : (
-                <div className="overflow-x-auto">
+                <TabelaWrap>
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Código</TableHead>
-                        <TableHead>Descrição</TableHead>
-                        <TableHead className="text-right">Saldo Físico</TableHead>
-                        <TableHead className="text-right">Custo Médio</TableHead>
-                        <TableHead className="text-right">Valor Total</TableHead>
+                        <Th>Código</Th>
+                        <Th>Descrição</Th>
+                        <Th className="text-right">Saldo físico</Th>
+                        <Th className="text-right">Custo médio</Th>
+                        <Th className="text-right">Valor total</Th>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -367,36 +363,36 @@ export default function PainelPage() {
 
                         return (
                           <TableRow key={p.codigoInventario}>
-                            <TableCell className="font-mono text-xs font-bold text-blue-800">
+                            <Td className="font-mono font-bold text-blue-800">
                               {p.codigoInventario}
-                            </TableCell>
-                            <TableCell className="text-xs font-medium max-w-[220px] truncate">
-                              {p.descricao}
-                            </TableCell>
-                            <TableCell className="text-right text-xs font-bold">
+                            </Td>
+                            <Td className="max-w-[220px] truncate">{p.descricao}</Td>
+                            <TdNum>
                               {qtd.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}{' '}
                               <span className="text-[10px] text-slate-400 font-normal">
                                 {p.unidade}
                               </span>
-                            </TableCell>
-                            <TableCell className="text-right text-xs">
-                              {new Intl.NumberFormat('pt-BR', {
-                                style: 'currency',
-                                currency: 'BRL',
-                              }).format(custo)}
-                            </TableCell>
-                            <TableCell className="text-right text-xs font-bold text-slate-900">
-                              {new Intl.NumberFormat('pt-BR', {
-                                style: 'currency',
-                                currency: 'BRL',
-                              }).format(valTotal)}
-                            </TableCell>
+                            </TdNum>
+                            <TdNum>{brl(custo)}</TdNum>
+                            <TdNum className="font-bold text-slate-900">{brl(valTotal)}</TdNum>
                           </TableRow>
                         )
                       })}
                     </TableBody>
+                    <TrTotais colSpan={3} titulo="Total do estoque">
+                      <TdTotal
+                        fmt={brl}
+                        valor={produtos.reduce((s, p) => {
+                          const movs = kardex.filter(
+                            (k) => k.codigoInventario === p.codigoInventario,
+                          )
+                          const ultimo = movs[movs.length - 1]
+                          return s + (ultimo ? ultimo.saldoValorTotal : 0)
+                        }, 0)}
+                      />
+                    </TrTotais>
                   </Table>
-                </div>
+                </TabelaWrap>
               )}
             </CardContent>
           </Card>
@@ -413,11 +409,13 @@ export default function PainelPage() {
             </CardHeader>
             <CardContent>
               {kardex.length === 0 ? (
-                <div className="text-center py-6 text-slate-400 text-xs">
-                  Nenhuma movimentação registrada no Kardex.
-                </div>
+                <TrVazio
+                  colSpan={4}
+                  mensagem="Nenhuma movimentação registrada no Kardex."
+                  acao="Importe uma NF-e em Importar para alimentar o Kardex."
+                />
               ) : (
-                <div className="space-y-2.5">
+                <div className="divide-y divide-slate-100">
                   {kardex
                     .slice(-5)
                     .reverse()
@@ -428,29 +426,22 @@ export default function PainelPage() {
                       return (
                         <div
                           key={m.id}
-                          className={`flex items-center justify-between p-2.5 rounded-lg border text-xs ${
-                            isBloqueado ? 'bg-rose-50 border-rose-200' : 'bg-white border-slate-200'
-                          }`}
+                          className="flex items-center justify-between py-2 text-xs gap-3"
                         >
-                          <div className="flex items-center gap-2">
-                            <div
-                              className={`size-7 rounded-full flex items-center justify-center ${
-                                isBloqueado
-                                  ? 'bg-rose-200 text-rose-800'
-                                  : isEntrada
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-blue-100 text-blue-800'
-                              }`}
-                            >
-                              {isBloqueado ? (
-                                <AlertTriangle className="size-3.5" />
-                              ) : isEntrada ? (
-                                <ArrowDownRight className="size-3.5" />
-                              ) : (
-                                <ArrowUpRight className="size-3.5" />
-                              )}
-                            </div>
-                            <div>
+                          <div className="flex items-center gap-2 min-w-0">
+                            {isBloqueado ? (
+                              <AlertTriangle
+                                className="size-3.5 text-rose-600 shrink-0"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <span
+                                className={`font-bold shrink-0 ${isEntrada ? 'text-emerald-700' : 'text-blue-700'}`}
+                              >
+                                {isEntrada ? '↓' : '↑'}
+                              </span>
+                            )}
+                            <div className="min-w-0">
                               <div className="font-bold text-slate-800">
                                 {m.codigoInventario} • {m.documentoRef}
                               </div>
@@ -460,9 +451,9 @@ export default function PainelPage() {
                             </div>
                           </div>
 
-                          <div className="text-right">
+                          <div className="text-right shrink-0">
                             <div
-                              className={`font-bold ${
+                              className={`font-bold tabular-nums ${
                                 isBloqueado
                                   ? 'text-rose-700'
                                   : isEntrada
@@ -473,7 +464,7 @@ export default function PainelPage() {
                               {isEntrada ? '+' : '-'}{' '}
                               {(isEntrada ? m.quantidadeEntrada : m.quantidadeSaida).toFixed(2)}
                             </div>
-                            <div className="text-[10px] text-slate-400">
+                            <div className="text-[10px] text-slate-400 tabular-nums">
                               Saldo: {m.saldoQuantidade.toFixed(2)}
                             </div>
                           </div>
@@ -507,34 +498,35 @@ export default function PainelPage() {
                   ['Canceladas', docs.cancelado, 'slate'],
                 ] as [string, number, string][]
               ).map(([rotulo, quantidade, cor]) => (
-                <div
-                  key={rotulo}
-                  className="flex items-center justify-between text-xs p-2 rounded bg-slate-50 border"
-                >
-                  <span className="font-medium text-slate-700">{rotulo}</span>
-                  <Badge
-                    variant={quantidade > 0 && cor !== 'emerald' ? 'destructive' : 'outline'}
-                    className={
-                      cor === 'emerald' && quantidade > 0
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : quantidade === 0
-                          ? 'text-slate-600'
-                          : ''
-                    }
+                <div key={rotulo} className="flex items-center justify-between text-xs py-1.5">
+                  <span className="text-slate-600">{rotulo}</span>
+                  <span
+                    className={`font-bold tabular-nums ${
+                      quantidade === 0
+                        ? 'text-slate-400'
+                        : cor === 'emerald'
+                          ? 'text-emerald-700'
+                          : cor === 'rose'
+                            ? 'text-rose-700'
+                            : cor === 'ambar'
+                              ? 'text-amber-700'
+                              : 'text-slate-700'
+                    }`}
                   >
                     {quantidade}
-                  </Badge>
+                  </span>
                 </div>
               ))}
 
-              <div className="flex items-center justify-between text-xs p-2 rounded bg-slate-50 border">
-                <span className="font-medium text-slate-700">Saídas Bloqueadas (A03)</span>
-                <Badge
-                  variant={movimentacao.movimentosBloqueados > 0 ? 'destructive' : 'outline'}
-                  className={movimentacao.movimentosBloqueados === 0 ? 'text-slate-600' : ''}
+              <div className="flex items-center justify-between text-xs py-1.5 border-t border-slate-100">
+                <span className="text-slate-600">Saídas bloqueadas (A03)</span>
+                <span
+                  className={`font-bold tabular-nums ${
+                    movimentacao.movimentosBloqueados > 0 ? 'text-rose-700' : 'text-slate-400'
+                  }`}
                 >
                   {movimentacao.movimentosBloqueados}
-                </Badge>
+                </span>
               </div>
 
               <Button asChild variant="outline" size="sm" className="w-full text-xs mt-2">
