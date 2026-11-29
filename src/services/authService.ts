@@ -232,35 +232,37 @@ export async function cadastrarAdministrador(dados: NovoUsuarioAdmin): Promise<U
 // ============ Sessão ============
 
 /**
- * A sessão vive APENAS no sessionStorage: recarregar a aba (F5) mantém o
- * usuário logado, mas fechar e reabrir o navegador (ou abrir o app de novo)
- * sempre começa pela tela de login.
- * Migração: sessões antigas gravadas no localStorage são descartadas na
- * primeira leitura — obriga novo login uma única vez.
+ * A sessão vive no sessionStorage com ESPELHO no localStorage: o F5 (mesma aba)
+ * mantém o login pelo sessionStorage, e o espelho no localStorage cobre os
+ * casos em que o sessionStorage nasce vazio — nova aba, recarga do preview em
+ * iframe/SPA — que expulsavam usuários logados de volta ao /login. Sair limpa
+ * os dois, então "fechar o navegador pede login" continua valendo quando o
+ * usuário encerra a sessão explicitamente. A chave 'sigef-sessao' está em
+ * CHAVES_LOCAIS do bancoService: nunca é sincronizada com o PocketBase.
  */
 export function carregarSessao(): Sessao | null {
   try {
-    const raw = sessionStorage.getItem(KEY_SESSAO)
-    if (raw) {
-      const parsed = JSON.parse(raw) as Sessao
-      if (!parsed?.usuarioId || !parsed?.login) return null
-      return parsed
-    }
-    // Legado: sessão persistida indevidamente no localStorage — descarta.
-    if (localStorage.getItem(KEY_SESSAO)) {
-      localStorage.removeItem(KEY_SESSAO)
-    }
-    return null
+    const raw = sessionStorage.getItem(KEY_SESSAO) ?? localStorage.getItem(KEY_SESSAO)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Sessao
+    if (!parsed?.usuarioId || !parsed?.login) return null
+    return parsed
   } catch {
     return null
   }
 }
 
 export function salvarSessao(sessao: Sessao): void {
+  const raw = JSON.stringify(sessao)
   try {
-    sessionStorage.setItem(KEY_SESSAO, JSON.stringify(sessao))
+    sessionStorage.setItem(KEY_SESSAO, raw)
   } catch (e) {
     console.error('Erro ao salvar sessão:', e)
+  }
+  try {
+    localStorage.setItem(KEY_SESSAO, raw)
+  } catch {
+    // espelho local cheio/indisponível: a sessão segue viva no sessionStorage
   }
 }
 
