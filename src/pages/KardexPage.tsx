@@ -67,6 +67,11 @@ export default function KardexPage() {
   const totValorSaida = movsFiltrados.reduce((s, m) => s + (m.valorTotalSaida || 0), 0)
 
   // Ajuste automático: déficits por produto a partir do Kardex real.
+  // IMPORTANTE: o motor CLAMPA o saldo físico a zero (saída que mergulharia
+  // abaixo de zero vira linha BLOQUEADA — Regra A03), então o "saldo negativo"
+  // real é o DÉFICIT VIRTUAL: entradas − saídas (incluindo as bloqueadas),
+  // já calculado por calcularDeficitsNegativos → deficitTotal. É esse valor,
+  // e não o saldoQuantidade clampado, que marca o produto com saldo negativo.
   const deficits = useMemo(() => {
     const map = new Map<string, ReturnType<typeof calcularDeficitsNegativos>>()
     ;(produtoSelecionado === 'TODOS'
@@ -78,8 +83,18 @@ export default function KardexPage() {
     return map
   }, [kardex, produtos, produtoSelecionado])
 
+  // Produtos com déficit virtual (saldo negativo real) e SEM regra "Não
+  // vincular estoque" — que por definição não entram no Kardex.
+  const produtosComDeficit = useMemo(() => {
+    const set = new Set<string>()
+    deficits.forEach((d, codigo) => {
+      if (d.deficitTotal > 0.0001) set.add(codigo)
+    })
+    return set
+  }, [deficits])
+
   const produtoComDeficit =
-    produtoSelecionado !== 'TODOS' && (deficits.get(produtoSelecionado)?.saldoFinal ?? 0) < -0.0001
+    produtoSelecionado !== 'TODOS' && produtosComDeficit.has(produtoSelecionado)
       ? produtoSelecionado
       : ''
 
@@ -108,10 +123,20 @@ export default function KardexPage() {
     }
   }, [produtoAjustado])
 
+  /** Última linha (id) de cada produto no Kardex — usada para exibir a flag
+   * também na linha final do produto, não só nas linhas bloqueadas. */
+  const ultimaLinhaPorProduto = useMemo(() => {
+    const map = new Map<string, string>()
+    kardex.forEach((m) => map.set(m.codigoInventario, m.id))
+    return map
+  }, [kardex])
+
   /** Envia o prefill de ajuste automático para a tela /ajustes. */
   const irParaAjusteAutomatico = (codigo: string) => {
     const d = deficits.get(codigo)
-    if (!d || d.saldoFinal >= -0.0001) {
+    // Saldo negativo REAL = déficit virtual (entradas − saídas, inclusive as
+    // bloqueadas); o saldoQuantidade do motor fica clampado em zero.
+    if (!d || d.deficitTotal <= 0.0001) {
       toast.info('Este produto não está mais com saldo negativo no Kardex.')
       return
     }
@@ -358,8 +383,16 @@ export default function KardexPage() {
                     const isBloqueado = m.bloqueadoSaldoNegativo
                     const isEstornado = m.estornado
                     // Linha com saldo negativo: destaque + flag clicável.
-                    const saldoNegativo = m.saldoQuantidade < -0.0001
+                    // Saldo negativo REAL = déficit virtual do produto
+                    // (deficitTotal), porque o motor clampa o saldoQuantidade
+                    // a zero. A flag aparece na(s) linha(s) bloqueada(s)
+                    // (onde o déficit nasceu) e na última linha do produto —
+                    // é ela que o usuário vê ao rolar o extrato.
                     const deficitProd = deficits.get(m.codigoInventario)
+                    const saldoNegativo =
+                      produtosComDeficit.has(m.codigoInventario) &&
+                      (m.bloqueadoSaldoNegativo ||
+                        ultimaLinhaPorProduto.get(m.codigoInventario) === m.id)
                     const emDestaque = destaqueProduto === m.codigoInventario
 
                     return (

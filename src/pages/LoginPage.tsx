@@ -1,5 +1,5 @@
 import React, { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,7 +15,7 @@ import { Lock, LogIn, ShieldCheck, User } from 'lucide-react'
 export default function LoginPage() {
   const {
     pronto,
-    usuarioAtual,
+    sessao,
     precisaOnboarding,
     entrar,
     // O contexto expõe cadastrarAdministrador; aqui recebe o nome usado pela tela.
@@ -23,12 +23,20 @@ export default function LoginPage() {
     redefinirSenhaAdmin,
   } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
 
   // Sessão válida (login recém-feito ou restaurada do boot) → sai da tela de
-  // login imediatamente. É isto que faz o entrar "de primeira", sem F5.
+  // login imediatamente. O gate é a SESSÃO (sobrevive ao F5 pelo
+  // sessionStorage + espelho no localStorage), não o usuarioAtual — que fica
+  // null enquanto o espelho de usuários hidrata e expulsava quem estava
+  // logado de volta ao /login. Volta para a rota de origem quando o guard
+  // redirecionou (state.from).
   useEffect(() => {
-    if (pronto && usuarioAtual) navigate('/', { replace: true })
-  }, [pronto, usuarioAtual, navigate])
+    if (pronto && sessao) {
+      const de = (location.state as { from?: string } | null)?.from
+      navigate(de && de !== '/login' ? de : '/', { replace: true })
+    }
+  }, [pronto, sessao, location.state, navigate])
 
   if (!pronto)
     return (

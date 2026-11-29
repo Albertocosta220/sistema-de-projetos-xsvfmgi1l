@@ -147,7 +147,9 @@ function RotasPorSessao() {
               />
             ))}
           </Route>
-          <Route path="/login" element={<Navigate to="/" replace />} />
+          {/* /login é tratado ANTES deste bloco (RotasPorSessao) — uma rota
+              Navigate para "/" aqui virava redirect em loop: logado, /login
+              voltava ao Painel; sem sessão, o guard devolvia ao /login. */}
           <Route path="*" element={<NotFound />} />
         </Routes>
       </SigefProvider>
