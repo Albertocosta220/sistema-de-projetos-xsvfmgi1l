@@ -2,11 +2,12 @@ import type { ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
 
 /**
- * Padrão visual único de tabelas (v0.0.43):
- * - cabeçalho compacto em maiúsculas, células com padding reduzido,
- * - números sempre à direita em fonte mono com whitespace-nowrap,
+ * Padrão visual único de tabelas (v0.0.60):
+ * - cabeçalho sentence case (nunca uppercase), células com ritmo vertical uniforme,
+ * - números sempre à direita, mono e tabular-nums, sem quebra de linha,
  * - textos longos truncados com tooltip (title),
- * - linha de totais no rodapé (TrTotais/TdTotal) com negativo em vermelho.
+ * - linha de totais no rodapé (TrTotais/TdTotal) com negativo em vermelho,
+ * - estado vazio com mensagem e próxima ação (TrVazio).
  */
 
 export function Th({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
@@ -14,7 +15,7 @@ export function Th({ className, ...props }: ThHTMLAttributes<HTMLTableCellElemen
     <th
       scope="col"
       className={cn(
-        'py-1.5 pr-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[var(--sig-muted)] whitespace-nowrap',
+        'py-2 pl-3 pr-3 text-left text-[11px] font-semibold text-[var(--sig-muted)] whitespace-nowrap',
         className,
       )}
       {...props}
@@ -29,17 +30,20 @@ export function Td({
   ...props
 }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
-    <td title={title} className={cn('py-1.5 pr-3 text-xs align-middle', className)} {...props}>
+    <td title={title} className={cn('py-2 pl-3 pr-3 text-xs align-middle', className)} {...props}>
       {children}
     </td>
   )
 }
 
-/** Célula numérica: à direita, mono e sem quebra de linha. */
+/** Célula numérica: à direita, mono, tabular figures e sem quebra de linha. */
 export function TdNum({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td
-      className={cn('py-1.5 pr-3 text-right font-mono text-xs whitespace-nowrap', className)}
+      className={cn(
+        'py-2 pl-3 pr-3 text-right font-mono text-xs tabular-nums whitespace-nowrap',
+        className,
+      )}
       {...props}
     />
   )
@@ -58,11 +62,31 @@ export function TdTrunc({
   mono?: boolean
 }) {
   return (
-    <td className={cn('py-1.5 pr-3 text-xs align-middle', className)}>
+    <td className={cn('py-2 pl-3 pr-3 text-xs align-middle', className)}>
       <div className={cn('truncate', max, mono && 'font-mono')} title={texto || ''}>
         {texto || '—'}
       </div>
     </td>
+  )
+}
+
+/** Linha de estado vazio: mensagem + próxima ação, alinhada à coluna de dados. */
+export function TrVazio({
+  colSpan,
+  mensagem,
+  acao,
+}: {
+  colSpan: number
+  mensagem: string
+  acao?: string
+}) {
+  return (
+    <tr>
+      <td colSpan={colSpan} className="px-3 py-8 text-center text-xs text-[var(--sig-muted)]">
+        <span className="block">{mensagem}</span>
+        {acao ? <span className="mt-1 block text-[11px] opacity-80">{acao}</span> : null}
+      </td>
+    </tr>
   )
 }
 
@@ -79,7 +103,7 @@ export function TrTotais({
   return (
     <tfoot>
       <tr className="border-t-2 border-[var(--sig-line,#e2e8f0)] bg-[var(--sig-bg-sub,#f8fafc)] font-bold">
-        <td className="py-1.5 pr-3 text-xs whitespace-nowrap" colSpan={colSpan}>
+        <td className="py-2 pl-3 pr-3 text-xs whitespace-nowrap" colSpan={colSpan}>
           {titulo}
         </td>
         {children}
@@ -101,7 +125,7 @@ export function TdTotal({
   return (
     <td
       className={cn(
-        'py-1.5 pr-3 text-right font-mono text-xs whitespace-nowrap font-bold',
+        'py-2 pl-3 pr-3 text-right font-mono text-xs tabular-nums whitespace-nowrap font-bold',
         valor < 0 && 'text-rose-700',
         className,
       )}
@@ -121,7 +145,11 @@ export function Valor({
   fmt: (n: number) => string
   className?: string
 }) {
-  return <span className={cn('font-mono', v < 0 && 'text-rose-700', className)}>{fmt(v)}</span>
+  return (
+    <span className={cn('font-mono tabular-nums', v < 0 && 'text-rose-700', className)}>
+      {fmt(v)}
+    </span>
+  )
 }
 
 /** Wrapper padrão de tabela com scroll horizontal só quando necessário. */
