@@ -1,13 +1,12 @@
-// Demonstrativo — nova regra de saldo negativo (PROPOSTA, não aplicada).
+// Demonstrativo — regras de saldo negativo: NOVA em vigor × antiga (referência).
 //
-// Tela isolada e aditiva: NÃO altera calcularDeficitsNegativos,
-// somarDeficitsDoDia, kardexEngine, AjustesPage (prefill) nem KardexPage.
-// Mostra lado a lado a regra ATUAL (soma dos mergulhos negativos do dia,
-// espelhando a lógica de calcularDeficitsNegativos) e a regra NOVA pedida
-// pelo usuário: saldo positivo anterior à sequência − todos os saldos
-// negativos em sequência do dia.
+// A regra NOVA está EM VIGOR no Ajuste Automático real: o núcleo é o MESMO
+// (calcularRegraNovaDia em ajusteInventarioService, consumido via
+// demonstrativoSaldoService) que alimenta a flag do Kardex e o prefill.
+// A regra ANTIGA (soma dos mergulhos) aparece só como referência do que
+// deixou de ser usado.
 import { useMemo, useState } from 'react'
-import { FlaskConical, PlayCircle } from 'lucide-react'
+import { FlaskConical, CheckCircle2, CircleSlash } from 'lucide-react'
 import { useSigef } from '@/context/SigefContext'
 import type { MovimentoKardex } from '@/types/sigef'
 import {
@@ -17,7 +16,6 @@ import {
 } from '@/services/ajusteInventarioService'
 import { PageHead, CardS, Pill, num, dataBR } from '@/components/shell'
 import { TabelaWrap, Th, Td, TdNum } from '@/components/tabelaPadrao'
-import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -29,7 +27,6 @@ import {
 // ===== Linhas de movimento do demonstrativo =====
 
 interface LinhaDemo {
-  ordem: number
   tipo: 'ENTRADA' | 'SAIDA' | 'BLOQUEADA'
   documento: string
   historico: string
@@ -43,99 +40,56 @@ interface DiaDemo {
   linhas: LinhaDemo[]
 }
 
-/** Sequência de exemplo realista de UM dia (01/10/2026): um produto com
- * saldo positivo no início do dia, uma série de saídas que mergulha o saldo
- * em negativo em sequência, e uma entrada no fim. */
+/** Sequência de exemplo realista (CH-1040, 01/10/2026, saldo antes do dia 10):
+ * entradas +30 (08:12) e +20 (14:00); saídas −55 (09:40, bloqueada), −10
+ * (11:05) e −5 (16:30). Regra em vigor: saldo positivo anterior à sequência
+ * (40) − saldos negativos em sequência (15+25+5+10 = 55) → 15 a corrigir. */
 const EXEMPLO_DIAS: DiaDemo[] = [
   {
-    data: '2026-09-30',
-    saldoAnteriorAoDia: 0,
+    data: '2026-10-01',
+    saldoAnteriorAoDia: 10,
     linhas: [
       {
-        ordem: 1,
         tipo: 'ENTRADA',
-        documento: 'NF-e 1050/S1',
-        historico: 'Compra — fornecedor Alfa',
-        quantidade: 40,
+        documento: 'NF-e 12345 · compra',
+        historico: 'Entrada por compra — fornecedor Aços Sul Ltda',
+        quantidade: 30,
         saldoDepois: 40,
       },
       {
-        ordem: 2,
         tipo: 'SAIDA',
-        documento: 'NF-e 2201/S1',
-        historico: 'Venda — cliente 01',
-        quantidade: 15,
-        saldoDepois: 25,
-      },
-    ],
-  },
-  {
-    // O dia do problema: sequência negativa em 01/10/2026.
-    data: '2026-10-01',
-    saldoAnteriorAoDia: 25,
-    linhas: [
-      {
-        ordem: 3,
-        tipo: 'SAIDA',
-        documento: 'NF-e 2215/S1',
-        historico: 'Venda — cliente 02',
-        quantidade: 10,
-        saldoDepois: 15,
-      },
-      {
-        ordem: 4,
-        tipo: 'SAIDA',
-        documento: 'NF-e 2220/S1',
-        historico: 'Venda — cliente 03',
-        quantidade: 30,
+        documento: 'NF-e 5501 · venda',
+        historico: 'Saída por venda — cliente Metalúrgica Leste (exige mais do que havia)',
+        quantidade: 55,
         saldoDepois: -15,
       },
       {
-        ordem: 5,
         tipo: 'SAIDA',
-        documento: 'NF-e 2227/S1',
-        historico: 'Venda — cliente 04 (mergulha a sequência)',
-        quantidade: 12,
-        saldoDepois: -27,
+        documento: 'NF-e 5502 · venda',
+        historico: 'Saída por venda — cliente Metalúrgica Leste',
+        quantidade: 10,
+        saldoDepois: -25,
       },
       {
-        ordem: 6,
-        tipo: 'BLOQUEADA',
-        documento: 'NF-e 2231/S1',
-        historico: 'Venda — cliente 05 (bloqueada pelo motor — Regra A03)',
-        quantidade: 8,
-        saldoDepois: -27,
-      },
-      {
-        ordem: 7,
         tipo: 'ENTRADA',
-        documento: 'NF-e 1060/S1',
-        historico: 'Compra — reposição do fornecedor Alfa',
+        documento: 'NF-e 12351 · compra',
+        historico: 'Entrada por compra — fornecedor Aços Sul Ltda',
         quantidade: 20,
-        saldoDepois: -7,
+        saldoDepois: -5,
       },
       {
-        ordem: 8,
         tipo: 'SAIDA',
-        documento: 'NF-e 2240/S1',
-        historico: 'Venda — cliente 06',
+        documento: 'NF-e 5503 · venda',
+        historico: 'Saída por venda — cliente Ferragens Centro',
         quantidade: 5,
-        saldoDepois: -12,
-      },
-      {
-        ordem: 9,
-        tipo: 'ENTRADA',
-        documento: 'NF-e 1061/S1',
-        historico: 'Compra — reposição final',
-        quantidade: 12,
-        saldoDepois: 0,
+        saldoDepois: -10,
       },
     ],
   },
 ]
 
 /** Reconstrói dia a dia e linha a linha a MESMA sequência a partir de dados
- * reais do Kardex da empresa ativa (um produto com saldo negativo no fim). */
+ * reais do Kardex da empresa ativa. */
 function montarDiasDoKardexReal(
   kardex: MovimentoKardex[],
   codigoInventario: string,
@@ -149,74 +103,25 @@ function montarDiasDoKardexReal(
   let saldo = 0
   movs.forEach((m) => {
     const dia = m.dataMovimento.slice(0, 10)
-    saldo = saldo + (m.quantidadeEntrada || 0) - (m.quantidadeSaida || 0)
-    // O saldo anterior ao dia é o saldo da ÚLTIMA linha do dia anterior — a
-    // reconstrução usa o saldo do movimento anterior (Kardex é cronológico).
-    const anterior = porDia.get(dia)
+    const entrada = m.quantidadeEntrada > 0 ? m.quantidadeEntrada : 0
+    const saida = m.quantidadeSaida > 0 ? m.quantidadeSaida : 0
+    const saldoDepois = m.saldoQuantidade
     const linha: LinhaDemo = {
-      ordem: 0,
-      tipo: m.bloqueadoSaldoNegativo ? 'BLOQUEADA' : m.quantidadeEntrada > 0 ? 'ENTRADA' : 'SAIDA',
+      tipo: m.bloqueadoSaldoNegativo ? 'BLOQUEADA' : entrada > 0 ? 'ENTRADA' : 'SAIDA',
       documento: m.documentoRef || '—',
       historico: m.historico,
-      quantidade: m.quantidadeEntrada > 0 ? m.quantidadeEntrada : m.quantidadeSaida,
-      saldoDepois: m.saldoQuantidade,
+      quantidade: entrada > 0 ? entrada : saida,
+      saldoDepois,
     }
+    const anterior = porDia.get(dia)
     if (!anterior) {
-      porDia.set(dia, {
-        data: dia,
-        saldoAnteriorAoDia: saldo - linhaQuantidadeLiquida(linha),
-        linhas: [linha],
-      })
+      porDia.set(dia, { data: dia, saldoAnteriorAoDia: saldo, linhas: [linha] })
     } else {
       anterior.linhas.push(linha)
     }
+    saldo = saldo + entrada - saida
   })
   return [...porDia.values()]
-}
-
-function linhaQuantidadeLiquida(l: LinhaDemo): number {
-  return l.tipo === 'ENTRADA' ? l.quantidade : -l.quantidade
-}
-
-// ===== Cálculo da REGRA NOVA (proposta) — espelho isolado do motor real =====
-
-/** Para cada dia: soma dos POSITIVOS antes da primeira sequência negativa −
- * soma de TODOS os saldos negativos em sequência do dia (só o mergulho abaixo
- * de zero, não o acumulado). Resultado = "saldo negativo a corrigir". */
-function calcularRegraNovaPorDia(dia: DiaDemo): {
-  somaPositivos: number
-  somaNegativos: number
-  aCorrigir: number
-} {
-  let somaPositivos = 0
-  let somaNegativos = 0
-  let sequenciaAberta = false
-
-  // 1ª passada: soma das quantidades ENTRADAS do dia até abrir a sequência
-  // negativa (o usuário chamou de "soma dos positivos do dia antes dela").
-  dia.linhas.forEach((l) => {
-    if (!sequenciaAberta && l.saldoDepois >= 0 && l.tipo === 'ENTRADA') {
-      somaPositivos += l.quantidade
-    }
-    if (l.saldoDepois < 0) sequenciaAberta = true
-  })
-
-  // 2ª passada: soma de TODOS os saldos negativos em sequência do dia (a
-  // quantidade abaixo de zero em cada linha — sem duplicar o acumulado).
-  let anterior = dia.saldoAnteriorAoDia
-  dia.linhas.forEach((l) => {
-    const negAntes = Math.min(0, anterior)
-    const negDepois = Math.min(0, l.saldoDepois)
-    somaNegativos += negDepois - negAntes // negativo
-    anterior = l.saldoDepois
-  })
-  somaNegativos = Math.abs(somaNegativos)
-
-  return {
-    somaPositivos: Number(somaPositivos.toFixed(6)),
-    somaNegativos: Number(somaNegativos.toFixed(6)),
-    aCorrigir: Number((somaPositivos - somaNegativos).toFixed(6)),
-  }
 }
 
 // ===== Página =====
@@ -224,8 +129,8 @@ function calcularRegraNovaPorDia(dia: DiaDemo): {
 export default function DemonstrativoSaldoPage() {
   const { kardex, produtos } = useSigef()
 
-  // Produtos reais com algum momento de saldo negativo no Kardex (déficit
-  // atual > 0) — candidatos ao seletor "dados reais".
+  // Produtos reais com "saldo negativo a corrigir" pela REGRA EM VIGOR —
+  // candidatos ao seletor "dados reais".
   const produtosComDeficit = useMemo(
     () =>
       produtos
@@ -245,75 +150,77 @@ export default function DemonstrativoSaldoPage() {
 
   const dias = fonte === 'EXEMPLO' ? EXEMPLO_DIAS : diasReais
 
-  const deficitAtual = useMemo(() => {
-    if (fonte === 'EXEMPLO') {
-      // Mesma leitura da regra ATUAL aplicada ao exemplo, reconstruída como
-      // MovimentoKardex para reutilizar a função real SEM alterá-la.
-      const movs: MovimentoKardex[] = []
-      let saldo = 0
-      EXEMPLO_DIAS.forEach((d) =>
-        d.linhas.forEach((l) => {
-          const entrada = l.tipo === 'ENTRADA' ? l.quantidade : 0
-          const saida = l.tipo === 'SAIDA' ? l.quantidade : 0
-          saldo = saldo + entrada - saida
-          movs.push({
-            id: `demo-${d.data}-${l.ordem}`,
-            dataMovimento: `${d.data}T12:00:00`,
-            codigoInventario: 'DEMO',
-            tipo: entrada > 0 ? 'ENTRADA_COMPRA' : 'SAIDA_VENDA',
-            documentoRef: l.documento,
-            historico: l.historico,
-            quantidadeEntrada: entrada,
-            custoUnitarioEntrada: 0,
-            valorTotalEntrada: 0,
-            quantidadeSaida: saida,
-            custoUnitarioSaida: 0,
-            valorTotalSaida: 0,
-            saldoQuantidade: saldo,
-            custoMedioUnitario: 0,
-            saldoValorTotal: 0,
-          })
-        }),
-      )
-      const d = calcularDeficitsNegativos(movs, 'DEMO')
-      const dia1 = d.dias.find((x) => x.data === '2026-10-01')
-      return {
-        dia: dia1?.deficit ?? 0,
-        total: somarDeficitsDoDia(d),
-      }
-    }
-    const d = produtosComDeficit.find((x) => x.codigoInventario === produtoSelecionado)
+  // Regra EM VIGOR: mesmo motor do ajuste real, alimentado com o dia exibido.
+  const emVigor = useMemo(() => {
+    if (!dias || dias.length === 0) return { dia: 0, total: 0 }
+    const movs: MovimentoKardex[] = []
+    let saldo = 0
+    dias.forEach((d) =>
+      d.linhas.forEach((l, i) => {
+        const entrada = l.tipo === 'ENTRADA' ? l.quantidade : 0
+        const saida = l.tipo === 'SAIDA' ? l.quantidade : 0
+        saldo = saldo + entrada - saida
+        movs.push({
+          id: `demo-${d.data}-${i}`,
+          dataMovimento: `${d.data}T12:00:00`,
+          codigoInventario: 'DEMO',
+          tipo: entrada > 0 ? 'ENTRADA_COMPRA' : 'SAIDA_VENDA',
+          documentoRef: l.documento,
+          historico: l.historico,
+          quantidadeEntrada: entrada,
+          custoUnitarioEntrada: 0,
+          valorTotalEntrada: 0,
+          quantidadeSaida: saida,
+          custoUnitarioSaida: 0,
+          valorTotalSaida: 0,
+          saldoQuantidade: saldo,
+          custoMedioUnitario: 0,
+          saldoValorTotal: 0,
+        })
+      }),
+    )
+    const d = calcularDeficitsNegativos(movs, 'DEMO')
+    const ultimoDia = dias[dias.length - 1].data
     return {
-      dia: deficitDoDia(d, dias?.[dias.length - 1]?.data ?? ''),
+      dia: deficitDoDia(d, ultimoDia),
       total: somarDeficitsDoDia(d),
     }
-  }, [fonte, produtoSelecionado, produtosComDeficit, dias])
+  }, [dias])
 
-  const totalNova = useMemo(() => {
+  // Referência: regra ANTIGA (soma dos mergulhos abaixo de zero) — o que o
+  // ajuste real usaria se a regra nova NÃO tivesse sido aprovada.
+  const referencia = useMemo(() => {
     if (!dias) return 0
-    return dias.reduce((s, d) => s + calcularRegraNovaPorDia(d).aCorrigir, 0)
+    let mergulhoTotal = 0
+    let saldo = 0
+    dias.forEach((d) => {
+      saldo = d.saldoAnteriorAoDia
+      let precisavaAntes = Math.max(0, -saldo)
+      d.linhas.forEach((l) => {
+        const delta =
+          (l.tipo === 'ENTRADA' ? l.quantidade : 0) - (l.tipo === 'SAIDA' ? l.quantidade : 0)
+        saldo = saldo + delta
+        const precisaDepois = Math.max(0, -saldo)
+        const mergulho = precisaDepois - precisavaAntes
+        if (mergulho > 1e-7) mergulhoTotal += mergulho
+        precisavaAntes = precisaDepois
+      })
+    })
+    return Number(mergulhoTotal.toFixed(6))
   }, [dias])
 
   return (
     <div className="sig-page">
       <PageHead
-        titulo="Demonstrativo — nova regra de saldo negativo (proposta)"
-        subtitulo="Compara a regra ATUAL (déficit por mergulho) com a regra NOVA pedida: saldo positivo anterior − todos os negativos em sequência do dia."
+        titulo="Demonstrativo — regra de saldo negativo"
+        subtitulo="Regra NOVA em vigor no Ajuste Automático: saldo positivo anterior à sequência − todos os saldos negativos em sequência do dia. A antiga (soma dos mergulhos) fica como referência."
         acoes={
-          <Pill tone="t-ambar">
-            <FlaskConical aria-hidden="true" className="size-3.5 mr-1 inline" />
-            Demonstrativo
+          <Pill tone="t-verde">
+            <CheckCircle2 aria-hidden="true" className="size-3.5 mr-1 inline" />
+            Em vigor
           </Pill>
         }
       />
-
-      <CardS className="border border-amber-300 bg-amber-50">
-        <p className="text-[length:var(--fs-body)] text-amber-900">
-          <strong>Este é apenas um demonstrativo.</strong> Nada mudou no ajuste real. A nova regra
-          só entra em vigor se você aprovar — até lá, o Ajuste Automático, o prefill e a gravação
-          continuam exatamente como estão.
-        </p>
-      </CardS>
 
       <CardS titulo="Fonte dos dados">
         <div className="flex flex-wrap items-end gap-3">
@@ -326,7 +233,7 @@ export default function DemonstrativoSaldoPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="EXEMPLO">Exemplo (01/10/2026)</SelectItem>
+                <SelectItem value="EXEMPLO">Exemplo (CH-1040 · 01/10/2026)</SelectItem>
                 <SelectItem value="REAL" disabled={produtosComDeficit.length === 0}>
                   Dados reais do Kardex
                 </SelectItem>
@@ -345,7 +252,7 @@ export default function DemonstrativoSaldoPage() {
                 <SelectContent>
                   {produtosComDeficit.map((d) => (
                     <SelectItem key={d.codigoInventario} value={d.codigoInventario}>
-                      {d.codigoInventario} — déficit atual {num(d.deficitTotal)}
+                      {d.codigoInventario} — a corrigir {num(d.deficitTotal)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -354,144 +261,114 @@ export default function DemonstrativoSaldoPage() {
           )}
           {fonte === 'REAL' && produtosComDeficit.length === 0 && (
             <p className="text-[length:var(--fs-small)] text-[var(--sig-muted)]">
-              Nenhum produto do Kardex real tem déficit negativo hoje. Use o exemplo.
+              Nenhum produto do Kardex real está com saldo negativo hoje. Use o exemplo.
             </p>
           )}
         </div>
       </CardS>
 
       {dias?.map((dia) => {
-        const nova = calcularRegraNovaPorDia(dia)
-        const negativo = nova.aCorrigir < 0
+        const negativo = dia.linhas.some((l) => l.saldoDepois < 0)
         return (
-          <div key={dia.data} className="grid gap-4 lg:grid-cols-2">
-            <CardS
-              titulo={`Movimentos do dia ${dataBR(`${dia.data}T12:00:00`)}`}
-              sub={`Saldo antes do dia: ${num(dia.saldoAnteriorAoDia)}`}
-            >
-              <TabelaWrap>
-                <table className="w-full text-[length:var(--fs-body)]">
-                  <thead>
-                    <tr>
-                      <Th>#</Th>
-                      <Th>Tipo</Th>
-                      <Th>Documento</Th>
-                      <Th className="text-right">Qtd.</Th>
-                      <Th className="text-right">Saldo após</Th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dia.linhas.map((l, i) => (
-                      <tr key={i} className={l.saldoDepois < 0 ? 'bg-rose-50' : ''}>
-                        <Td>{i + 1}</Td>
-                        <Td>
-                          <Pill
-                            tone={
-                              l.tipo === 'ENTRADA'
-                                ? 't-verde'
-                                : l.tipo === 'BLOQUEADA'
-                                  ? 't-vermelho'
-                                  : 't-accent'
-                            }
-                          >
-                            {l.tipo === 'ENTRADA'
-                              ? 'Entrada'
+          <CardS
+            key={dia.data}
+            titulo={`Movimentos do dia ${dataBR(`${dia.data}T12:00:00`)}`}
+            sub={`Saldo antes do dia: ${num(dia.saldoAnteriorAoDia)}`}
+          >
+            <TabelaWrap>
+              <table className="w-full text-[length:var(--fs-body)]">
+                <thead>
+                  <tr>
+                    <Th>#</Th>
+                    <Th>Tipo</Th>
+                    <Th>Documento</Th>
+                    <Th className="text-right">Qtd.</Th>
+                    <Th className="text-right">Saldo após</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dia.linhas.map((l, i) => (
+                    <tr key={i} className={l.saldoDepois < 0 ? 'bg-rose-50' : ''}>
+                      <Td>{i + 1}</Td>
+                      <Td>
+                        <Pill
+                          tone={
+                            l.tipo === 'ENTRADA'
+                              ? 't-verde'
                               : l.tipo === 'BLOQUEADA'
-                                ? 'Bloqueada'
-                                : 'Saída'}
-                          </Pill>
-                        </Td>
-                        <Td>
-                          <span className="block max-w-[200px] truncate" title={l.historico}>
-                            {l.documento}
-                          </span>
-                        </Td>
-                        <TdNum>{num(l.quantidade)}</TdNum>
-                        <TdNum className={l.saldoDepois < 0 ? 'text-rose-700 font-bold' : ''}>
-                          {num(l.saldoDepois)}
-                        </TdNum>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TabelaWrap>
-            </CardS>
-
-            <div className="grid gap-4">
-              <CardS
-                titulo="Regra ATUAL (em vigor)"
-                sub="calcularDeficitsNegativos / somarDeficitsDoDia — soma dos mergulhos abaixo de zero."
-              >
-                <div className="grid gap-2 text-[length:var(--fs-body)]">
-                  <div className="flex items-center justify-between rounded-xl bg-[#EFF6FF] px-3 py-2">
-                    <span>Déficit do dia (mergulhos somados)</span>
-                    <strong className="font-mono text-rose-700">{num(deficitAtual.dia)}</strong>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl px-3 py-2 text-[var(--sig-muted)]">
-                    <span>Déficit total (todos os dias)</span>
-                    <strong className="font-mono">{num(deficitAtual.total)}</strong>
-                  </div>
-                </div>
-              </CardS>
-
-              <CardS
-                titulo="Regra NOVA (proposta)"
-                sub="Saldo positivo antes da sequência − TODOS os saldos negativos em sequência do dia."
-              >
-                <div className="grid gap-2 text-[length:var(--fs-body)]">
-                  <div className="flex items-center justify-between rounded-xl bg-[#EFF6FF] px-3 py-2">
-                    <span>Saldo positivo antes da sequência</span>
-                    <strong className="font-mono text-[#2563EB]">+{num(nova.somaPositivos)}</strong>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl bg-[#EFF6FF] px-3 py-2">
-                    <span>Saldos negativos em sequência (soma)</span>
-                    <strong className="font-mono text-rose-700">−{num(nova.somaNegativos)}</strong>
-                  </div>
-                  <div
-                    className={`flex items-center justify-between rounded-xl border-2 px-3 py-3 ${
-                      negativo ? 'border-rose-300 bg-rose-50' : 'border-[#2563EB] bg-[#EFF6FF]'
-                    }`}
-                  >
-                    <span className="font-semibold">Saldo negativo a corrigir</span>
-                    <strong
-                      className={`font-mono text-xl ${negativo ? 'text-rose-700' : 'text-[#2563EB]'}`}
-                    >
-                      {num(Math.abs(nova.aCorrigir))}
-                    </strong>
-                  </div>
-                </div>
-              </CardS>
-            </div>
-          </div>
+                                ? 't-vermelho'
+                                : 't-accent'
+                          }
+                        >
+                          {l.tipo === 'ENTRADA'
+                            ? 'Entrada'
+                            : l.tipo === 'BLOQUEADA'
+                              ? 'Bloqueada'
+                              : 'Saída'}
+                        </Pill>
+                      </Td>
+                      <Td>
+                        <span className="block max-w-[280px] truncate" title={l.historico}>
+                          {l.documento}
+                        </span>
+                      </Td>
+                      <TdNum>{num(l.quantidade)}</TdNum>
+                      <TdNum className={l.saldoDepois < 0 ? 'text-rose-700 font-bold' : ''}>
+                        {num(l.saldoDepois)}
+                      </TdNum>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TabelaWrap>
+            {!negativo && (
+              <p className="text-[length:var(--fs-small)] text-[var(--sig-muted)] mt-2">
+                Este dia não tem sequência negativa — nada a corrigir nele.
+              </p>
+            )}
+          </CardS>
         )
       })}
 
-      <CardS titulo="Resumo da proposta">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-2xl border bg-white p-4">
-            <span className="text-[length:var(--fs-small)] text-[var(--sig-muted)] block">
-              Regra ATUAL — déficit que o Ajuste Automático usaria hoje
-            </span>
-            <strong className="font-mono text-xl text-rose-700 block mt-1">
-              {num(deficitAtual.total)}
-            </strong>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <CardS
+          titulo="Regra NOVA — em vigor"
+          sub="Saldo positivo antes da sequência − TODOS os saldos negativos em sequência do dia. É o valor que a flag do Kardex e o prefill do ajuste já usam."
+        >
+          <div className="grid gap-2 text-[length:var(--fs-body)]">
+            <div className="flex items-center justify-between rounded-xl border-2 border-[#2563EB] bg-[#EFF6FF] px-3 py-3">
+              <span className="font-semibold">Saldo negativo a corrigir</span>
+              <strong className="font-mono text-xl text-[#2563EB]">{num(emVigor.total)}</strong>
+            </div>
+            <div className="flex items-center justify-between rounded-xl px-3 py-2 text-[var(--sig-muted)]">
+              <span>No último dia com sequência negativa</span>
+              <strong className="font-mono">{num(emVigor.dia)}</strong>
+            </div>
+            <p className="text-[length:var(--fs-small)] text-[var(--sig-muted)]">
+              No exemplo CH-1040: 40 (saldo positivo anterior) − 55 (15+25+5+10 em sequência) ={' '}
+              <strong>15</strong>.
+            </p>
           </div>
-          <div className="rounded-2xl border-2 border-[#2563EB] bg-[#EFF6FF] p-4">
-            <span className="text-[length:var(--fs-small)] text-[#2563EB] block">
-              Regra NOVA — saldo negativo a corrigir (proposta)
-            </span>
-            <strong className="font-mono text-xl text-[#2563EB] block mt-1">
-              {num(Math.abs(totalNova))}
-            </strong>
+        </CardS>
+
+        <CardS
+          titulo="Regra ANTIGA — referência (substituída)"
+          sub="Soma dos mergulhos abaixo de zero. Foi substituída e não é mais usada pelo Ajuste Automático."
+        >
+          <div className="grid gap-2 text-[length:var(--fs-body)]">
+            <div className="flex items-center justify-between rounded-xl px-3 py-3">
+              <span>Déficit pela regra antiga</span>
+              <strong className="font-mono text-xl text-[var(--sig-muted)]">
+                {num(referencia)}
+              </strong>
+            </div>
+            <p className="text-[length:var(--fs-small)] text-[var(--sig-muted)] flex items-start gap-1">
+              <CircleSlash aria-hidden="true" className="size-3.5 mt-0.5 shrink-0" />
+              No exemplo CH-1040 daria 30 — deixou de ser usada.
+            </p>
           </div>
-        </div>
-        <p className="text-[length:var(--fs-small)] text-[var(--sig-muted)] mt-3">
-          Regra nova proposta: soma dos saldos positivos do dia anteriores à primeira sequência
-          negativa, menos a soma de todos os saldos negativos em sequência naquele dia — apenas o
-          mergulho abaixo de zero, nunca o acumulado. O resultado é a quantidade que o ajuste
-          lançaria como entrada no produto debitado.
-        </p>
-      </CardS>
+        </CardS>
+      </div>
     </div>
   )
 }

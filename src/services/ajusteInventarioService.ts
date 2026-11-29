@@ -191,26 +191,72 @@ export function saldoAtualProduto(
 // ===== Ajuste automático de saldo negativo (Kardex) =====
 
 export interface DeficitDia {
-  /** Data (YYYY-MM-DD) do dia com intervalos de saldo negativo. */
+  /** Data (YYYY-MM-DD) do dia com sequência de saldo negativo. */
   data: string
-  /** Soma de todos os intervalos negativos do dia — quantidade necessária
-   * para o saldo acumulado daquele dia voltar a 0,00 ou positivo. */
+  /** "Saldo negativo a corrigir" do dia pela REGRA NOVA (aprovada): saldo
+   * positivo anterior à sequência − todos os saldos negativos em sequência
+   * desse dia. Ex.: 40 − (15+25+5+10) = 15. */
   deficit: number
 }
 
 export interface DeficitProduto {
   codigoInventario: string
   dias: DeficitDia[]
-  /** Soma dos déficits de todos os dias com saldo negativo. */
+  /** Soma dos déficits de TODOS os dias com sequência negativa (múltiplos
+   * dias: cada dia contribui com o seu "saldo negativo a corrigir"). */
   deficitTotal: number
   /** Saldo final (último movimento) do produto no Kardex. */
   saldoFinal: number
 }
 
+const EPS_DEficit = 1e-9
+
 /**
- * Percorre o Kardex do produto em ordem cronológica e, sempre que o saldo
- * acumulado mergulha abaixo de zero, contabiliza o "mergulho" (a diferença
- * entre o quanto precisava antes e depois do movimento) agrupado por dia.
+ * REGRA NOVA (aprovada pelo usuário, em vigor no cálculo REAL do Ajuste
+ * Automático): "sempre é o saldo positivo anterior − saldos negativos do
+ * período do dia". Núcleo compartilhado pelo ajuste real (prefill e flag do
+ * Kardex) e pelo demonstrativo /demonstrativo-saldo.
+ *
+ * Um dia contribui com déficit quando alguma linha deixa o saldo negativo em
+ * sequência: soma-se a MAGNITUDE de cada saldo negativo em sequência (não o
+ * acumulado) e subtrai-se do último saldo positivo ANTES da sequência abrir.
+ * O resultado, quando negativo, é o "saldo negativo a corrigir" do dia.
+ * Ex. (CH-1040, 01/10/2026): saldo antes do dia 10; +30, −55 (bloqueada),
+ * −10, +20, −5 → positivo anterior 40; negativos 15+25+5+10 = 55; 40−55 = 15.
+ */
+export function calcularRegraNovaDia(
+  movsDoDia: { quantidadeEntrada: number; quantidadeSaida: number }[],
+  saldoInicialDia: number,
+): number {
+  let saldo = saldoInicialDia
+  let saldoPositivoAnterior = 0
+  let somaNegativos = 0
+  let emSequencia = false
+
+  movsDoDia.forEach((m) => {
+    const anterior = saldo
+    saldo = anterior + (m.quantidadeEntrada || 0) - (m.quantidadeSaida || 0)
+    const negativo = saldo < -EPS_DEficit
+    if (negativo) {
+      if (!emSequencia) {
+        emSequencia = true
+        saldoPositivoAnterior = anterior > EPS_DEficit ? anterior : 0
+      }
+      somaNegativos += -saldo
+    } else {
+      emSequencia = false
+    }
+  })
+
+  const resultado = saldoPositivoAnterior - somaNegativos
+  return resultado < 0 ? Number((-resultado).toFixed(6)) : 0
+}
+
+/**
+ * Percorre o Kardex do produto em ordem cronológica e calcula o "saldo
+ * negativo a corrigir" por dia pela REGRA NOVA (ver calcularRegraNovaDia):
+ * saldo positivo anterior à sequência − todos os saldos negativos em
+ * sequência do dia. deficitTotal soma todos os dias com sequência negativa.
  */
 export function calcularDeficitsNegativos(
   kardex: MovimentoKardex[],
@@ -220,22 +266,24 @@ export function calcularDeficitsNegativos(
     .filter((k) => k.codigoInventario === codigoInventario)
     .sort((a, b) => a.dataMovimento.localeCompare(b.dataMovimento))
 
-  const porDia = new Map<string, number>()
+  // Agrupa os movimentos por dia, guardando o saldo ACUMULADO logo antes do
+  // primeiro movimento de cada dia (saldo inicial do dia).
+  const porDia = new Map<string, { saldoInicial: number; movs: MovimentoKardex[] }>()
   let saldo = 0
   movs.forEach((m) => {
-    const anterior = saldo
-    saldo = anterior + (m.quantidadeEntrada || 0) - (m.quantidadeSaida || 0)
-    const precisavaAntes = Math.max(0, -anterior)
-    const precisaDepois = Math.max(0, -saldo)
-    const mergulho = precisaDepois - precisavaAntes
-    if (mergulho > 0.0000001) {
-      const dia = m.dataMovimento.slice(0, 10)
-      porDia.set(dia, (porDia.get(dia) || 0) + mergulho)
-    }
+    const dia = m.dataMovimento.slice(0, 10)
+    if (!porDia.has(dia)) porDia.set(dia, { saldoInicial: saldo, movs: [] })
+    const diaInfo = porDia.get(dia)!
+    diaInfo.movs.push(m)
+    saldo = saldo + (m.quantidadeEntrada || 0) - (m.quantidadeSaida || 0)
   })
 
   const dias = [...porDia.entries()]
-    .map(([data, deficit]) => ({ data, deficit: Number(deficit.toFixed(6)) }))
+    .map(([data, { saldoInicial, movs: movsDia }]) => ({
+      data,
+      deficit: calcularRegraNovaDia(movsDia, saldoInicial),
+    }))
+    .filter((d) => d.deficit > 0.0000001)
     .sort((a, b) => a.data.localeCompare(b.data))
 
   const ultimo = movs[movs.length - 1]
@@ -247,13 +295,14 @@ export function calcularDeficitsNegativos(
   }
 }
 
-/** Déficit do dia (YYYY-MM-DD) — soma dos intervalos negativos daquele dia. */
+/** Déficit do dia (YYYY-MM-DD) — "saldo negativo a corrigir" daquele dia
+ * (regra nova: saldo positivo anterior − negativos em sequência). */
 export function deficitDoDia(deficit: DeficitProduto, data: string): number {
   return deficit.dias.find((d) => d.data === data)?.deficit ?? 0
 }
 
-/** Soma de TODOS os intervalos negativos (todos os dias) — quantidade que,
- * lançada como entrada, traz o saldo acumulado do produto a 0,00 ou positivo. */
+/** Soma de TODOS os dias com sequência negativa (todos os dias) — quantidade
+ * que o Ajuste Automático lança como entrada no produto debitado. */
 export function somarDeficitsDoDia(deficit: DeficitProduto | undefined): number {
   return Number((deficit?.deficitTotal ?? 0).toFixed(6))
 }
@@ -275,7 +324,7 @@ export function montarMotivoReclassificacao(dataHora: string): string {
 
 /** Prefill do Ajuste Automático vindo do Kardex (via location.state):
  * produto debitado (destino, travado), data/hora da verificação, quantidade
- * = soma de todos os intervalos negativos e histórico pré-montado. */
+ * = "saldo negativo a corrigir" (regra nova) e histórico pré-montado. */
 export interface PrefillAjusteAutomatico {
   produto: string
   data: string

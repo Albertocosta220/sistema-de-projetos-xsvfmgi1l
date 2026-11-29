@@ -1,8 +1,9 @@
-// Demonstrativo — nova regra de saldo negativo (PROPOSTA, não vigente).
-// Este módulo é apenas a simulação exibida em /demonstrativo-saldo: NÃO altera
-// calcularDeficitsNegativos/somarDeficitsDoDia, o kardexEngine nem o prefill
-// do Ajuste Automático. O Ajuste Automático real continua usando a regra atual.
+// Demonstrativo — regras de saldo negativo: EM VIGOR (nova) × Referência
+// (antiga). Este módulo é a simulação exibida em /demonstrativo-saldo; o
+// NÚCLEO da regra nova é o MESMO usado pelo Ajuste Automático real
+// (calcularRegraNovaDia, em ajusteInventarioService) — sem duplicação.
 import type { MovimentoKardex } from '@/types/sigef'
+import { calcularRegraNovaDia } from '@/services/ajusteInventarioService'
 
 export interface MovimentoDemo {
   ordem: number
@@ -24,19 +25,20 @@ export interface LinhaDemo {
 }
 
 export interface BlocoCalculo {
-  // ===== Regra ATUAL (em vigor) =====
-  /** Mergulhos abaixo de zero por movimento (mesma aritmética de calcularDeficitsNegativos). */
+  // ===== Regra NOVA (EM VIGOR no Ajuste Automático real) =====
+  /** Mergulhos abaixo de zero por movimento (mesma aritmética da regra antiga). */
   mergulhos: { ordem: number; mergulho: number }[]
-  /** Déficit do dia pela regra atual: soma dos mergulhos (traz o saldo a 0,00). */
+  /** Déficit do dia pela regra antiga: soma dos mergulhos (traz o saldo a 0,00). */
   deficitDia: number
-  // ===== Regra NOVA (proposta) =====
+  // ===== Regra NOVA (em vigor) =====
   /** Último saldo positivo antes de a sequência negativa do dia começar. */
   saldoPositivoAnterior: number
   /** Soma das magnitudes dos saldos negativos em sequência no dia. */
   somaNegativosSequencia: number
   /** saldoPositivoAnterior − somaNegativosSequencia (pode sair positivo). */
   resultadoNovo: number
-  /** O "saldo negativo a corrigir" proposto: |resultadoNovo| quando negativo. */
+  /** O "saldo negativo a corrigir" EM VIGOR no ajuste real: |resultadoNovo|
+   * quando negativo (núcleo compartilhado calcularRegraNovaDia). */
   saldoNegativoACorrigir: number
   saldoFinalDia: number
   /** Saldo do produto após lançar a entrada do ajuste proposto. */
@@ -57,8 +59,9 @@ const EPS = 1e-9
 /**
  * Recalcula o dia linha a linha (aritmética sem clamp, igual à usada pelo
  * cálculo de déficits) e monta os DOIS blocos de cálculo lado a lado:
- * regra atual (soma dos mergulhos) × regra nova proposta
- * (saldo positivo anterior − saldos negativos em sequência do dia).
+ * regra NOVA em vigor (saldo positivo anterior − saldos negativos em
+ * sequência do dia, via núcleo compartilhado) × regra antiga (soma dos
+ * mergulhos), mantida só como referência.
  */
 export function calcularDemonstrativo(
   data: string,
@@ -69,6 +72,17 @@ export function calcularDemonstrativo(
 ): DemonstrativoDia {
   const linhas: LinhaDemo[] = []
   const mergulhos: { ordem: number; mergulho: number }[] = []
+  // Regra NOVA (EM VIGOR, núcleo compartilhado com o ajuste real — mesma
+  // fórmula exata de calcularRegraNovaDia alimenta o prefill, a flag do
+  // Kardex e este demonstrativo).
+  const saldoNegativoACorrigir = calcularRegraNovaDia(
+    movs.map((m) => ({
+      quantidadeEntrada: m.tipo === 'ENTRADA' ? m.quantidade : 0,
+      quantidadeSaida: m.tipo === 'SAIDA' ? m.quantidade : 0,
+    })),
+    saldoInicialDia,
+  )
+
   let saldo = saldoInicialDia
   let deficitDia = 0
   let saldoPositivoAnterior = 0
@@ -80,7 +94,7 @@ export function calcularDemonstrativo(
     saldo = saldoAntes + (m.tipo === 'ENTRADA' ? m.quantidade : -m.quantidade)
     const bloqueada = m.tipo === 'SAIDA' && m.quantidade > saldoAntes + EPS
 
-    // Regra ATUAL — mergulho (mesma fórmula de calcularDeficitsNegativos).
+    // Regra ANTIGA (referência) — mergulho; o ajuste real usa a NOVA.
     const precisavaAntes = Math.max(0, -saldoAntes)
     const precisaDepois = Math.max(0, -saldo)
     const mergulho = precisaDepois - precisavaAntes
@@ -89,7 +103,8 @@ export function calcularDemonstrativo(
       deficitDia += mergulho
     }
 
-    // Regra NOVA — sequência negativa do dia.
+    // Regra NOVA (EM VIGOR) — sequência negativa do dia (mesma aritmética do
+    // núcleo compartilhado, aqui linha a linha para o bloco de exibição).
     const negativo = saldo < -EPS
     if (negativo) {
       if (!emSequencia) {
@@ -112,8 +127,6 @@ export function calcularDemonstrativo(
 
   deficitDia = Number(deficitDia.toFixed(6))
   somaNegativos = Number(somaNegativos.toFixed(6))
-  const resultadoNovo = Number((saldoPositivoAnterior - somaNegativos).toFixed(6))
-  const saldoNegativoACorrigir = resultadoNovo < 0 ? Number((-resultadoNovo).toFixed(6)) : 0
 
   return {
     data,
@@ -126,7 +139,7 @@ export function calcularDemonstrativo(
       deficitDia,
       saldoPositivoAnterior,
       somaNegativosSequencia: somaNegativos,
-      resultadoNovo,
+      resultadoNovo: Number((saldoPositivoAnterior - somaNegativos).toFixed(6)),
       saldoNegativoACorrigir,
       saldoFinalDia: Number(saldo.toFixed(6)),
       saldoAposCorrecao: Number((saldo + saldoNegativoACorrigir).toFixed(6)),

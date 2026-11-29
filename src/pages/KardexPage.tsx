@@ -66,12 +66,14 @@ export default function KardexPage() {
   const totQtdSaida = movsFiltrados.reduce((s, m) => s + (m.quantidadeSaida || 0), 0)
   const totValorSaida = movsFiltrados.reduce((s, m) => s + (m.valorTotalSaida || 0), 0)
 
-  // Ajuste automático: déficits por produto a partir do Kardex real.
-  // IMPORTANTE: o motor CLAMPA o saldo físico a zero (saída que mergulharia
-  // abaixo de zero vira linha BLOQUEADA — Regra A03), então o "saldo negativo"
-  // real é o DÉFICIT VIRTUAL: entradas − saídas (incluindo as bloqueadas),
-  // já calculado por calcularDeficitsNegativos → deficitTotal. É esse valor,
-  // e não o saldoQuantidade clampado, que marca o produto com saldo negativo.
+  // Ajuste automático: déficits por produto a partir do Kardex real, pela
+  // REGRA NOVA (em vigor): por dia, saldo positivo anterior à sequência
+  // negativa − todos os saldos negativos em sequência do dia; deficitTotal
+  // soma os dias com sequência negativa. IMPORTANTE: o motor CLAMPA o saldo
+  // físico a zero (saída que mergulharia abaixo de zero vira linha BLOQUEADA
+  // — Regra A03), então o "saldo negativo" real é o DÉFICIT VIRTUAL
+  // (entradas − saídas, incluindo as bloqueadas) — é esse valor, e não o
+  // saldoQuantidade clampado, que marca o produto com saldo negativo.
   const deficits = useMemo(() => {
     const map = new Map<string, ReturnType<typeof calcularDeficitsNegativos>>()
     ;(produtoSelecionado === 'TODOS'
@@ -140,8 +142,9 @@ export default function KardexPage() {
       toast.info('Este produto não está mais com saldo negativo no Kardex.')
       return
     }
-    // Valor do ajuste = soma de TODOS os intervalos negativos do Kardex do
-    // produto: lançado como entrada, o saldo acumulado volta a 0,00/positivo.
+    // Valor do ajuste = "saldo negativo a corrigir" (REGRA NOVA, em vigor):
+    // por dia, saldo positivo anterior − negativos em sequência; somado
+    // entre os dias com sequência negativa do produto.
     const quantidade = somarDeficitsDoDia(d)
     if (!(quantidade > 0)) {
       toast.info('Nenhum saldo negativo a ajustar para este produto.')
@@ -384,10 +387,11 @@ export default function KardexPage() {
                     const isEstornado = m.estornado
                     // Linha com saldo negativo: destaque + flag clicável.
                     // Saldo negativo REAL = déficit virtual do produto
-                    // (deficitTotal), porque o motor clampa o saldoQuantidade
-                    // a zero. A flag aparece na(s) linha(s) bloqueada(s)
-                    // (onde o déficit nasceu) e na última linha do produto —
-                    // é ela que o usuário vê ao rolar o extrato.
+                    // (deficitTotal pela REGRA NOVA — em vigor), porque o
+                    // motor clampa o saldoQuantidade a zero. A flag aparece
+                    // na(s) linha(s) bloqueada(s) (onde o déficit nasceu) e
+                    // na última linha do produto — é ela que o usuário vê ao
+                    // rolar o extrato.
                     const deficitProd = deficits.get(m.codigoInventario)
                     const saldoNegativo =
                       produtosComDeficit.has(m.codigoInventario) &&
@@ -432,8 +436,8 @@ export default function KardexPage() {
                             // só a contrapartida/crédito).
                             <button
                               type="button"
-                              aria-label={`Ajustar automaticamente o saldo negativo de ${m.codigoInventario} (déficit ${num(somarDeficitsDoDia(deficitProd), 2)})`}
-                              title={`Saldo negativo — clique para ajustar automaticamente (déficit ${num(somarDeficitsDoDia(deficitProd), 2)})`}
+                              aria-label={`Ajustar automaticamente o saldo negativo de ${m.codigoInventario} (a corrigir ${num(somarDeficitsDoDia(deficitProd), 2)})`}
+                              title={`Saldo negativo — clique para ajustar automaticamente (saldo negativo a corrigir: ${num(somarDeficitsDoDia(deficitProd), 2)})`}
                               disabled={!podeAjustar}
                               className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[length:var(--fs-mini)] font-semibold text-[#2563EB] border border-[#BFDBFE] hover:bg-[#DBEAFE] hover:text-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-[#2563EB] disabled:opacity-50 disabled:cursor-not-allowed motion-reduce:transition-none transition-colors"
                               onClick={() => irParaAjusteAutomatico(m.codigoInventario)}

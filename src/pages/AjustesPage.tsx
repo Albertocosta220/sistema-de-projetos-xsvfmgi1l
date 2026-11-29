@@ -223,10 +223,10 @@ export default function AjustesPage() {
               type="button"
               variant="outline"
               onClick={() => navigate('/demonstrativo-saldo')}
-              title="Abre o demonstrativo da proposta de nova regra de saldo negativo (nada muda no ajuste real)"
+              title="Abre o demonstrativo da regra de saldo negativo (nova regra em vigor; a antiga fica como referência)"
             >
               <FlaskConical aria-hidden="true" className="size-4 mr-2" />
-              Demonstrativo (proposta)
+              Demonstrativo
             </Button>
           </>
         }
@@ -546,6 +546,12 @@ export default function AjustesPage() {
                 autoComplete="off"
                 placeholder="Ex.: 10"
               />
+              {prefill ? (
+                <span className="text-[length:var(--fs-small)] text-[var(--sig-muted)]">
+                  Quantidade = saldo negativo a corrigir (regra em vigor: saldo positivo anterior −
+                  saldos negativos em sequência do dia).
+                </span>
+              ) : null}
             </div>
             <div className="field">
               <Label htmlFor="ajuste-motivo">Motivo</Label>
