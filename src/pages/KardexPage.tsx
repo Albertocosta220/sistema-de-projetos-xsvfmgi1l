@@ -32,6 +32,15 @@ import {
   somarDeficitsDoDia,
 } from '@/services/ajusteInventarioService'
 
+/** Rótulos curtos para a coluna fixa "Situação" — a pill nunca estoura os
+ * 116px da coluna nem empurra as demais. */
+const ROTULO_TIPO: Record<string, string> = {
+  ENTRADA_COMPRA: 'Entrada',
+  SAIDA_VENDA: 'Saída',
+  AJUSTE_INVENTARIO_ENTRADA: 'Ajuste (+)',
+  AJUSTE_INVENTARIO_SAIDA: 'Ajuste (−)',
+}
+
 export default function KardexPage() {
   const { produtos, kardex, cancelarNFe, reprocessarNotas } = useSigef()
   const { temPermissao } = useAuth()
@@ -213,10 +222,10 @@ export default function KardexPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {/* Cabeçalho */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="min-w-0">
           <h1 className="text-lg font-bold tracking-tight text-slate-900">
             Kardex Fiscal — Custo Médio Ponderado (CMP)
           </h1>
@@ -226,7 +235,7 @@ export default function KardexPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <Button
             variant="outline"
             size="sm"
@@ -250,10 +259,10 @@ export default function KardexPage() {
       </div>
 
       {/* Barra de Filtro e Resumo do Produto */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Filter className="size-4 text-slate-500 shrink-0" />
-          <div className="w-full sm:w-80">
+          <div className="w-full sm:w-72">
             <Select value={produtoSelecionado} onValueChange={setProdutoSelecionado}>
               <SelectTrigger className="text-xs font-medium" aria-label="Filtrar por produto">
                 <SelectValue placeholder="Selecione o produto" />
@@ -280,7 +289,7 @@ export default function KardexPage() {
         </div>
 
         {prodAtual && produtoSelecionado !== 'TODOS' && (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
             <div>
               <span className="block text-[var(--sig-muted)]">Saldo físico</span>
               <strong className="text-slate-900 font-mono tabular-nums text-sm">
@@ -306,7 +315,7 @@ export default function KardexPage() {
               <Button
                 type="button"
                 size="sm"
-                className="h-8 text-xs gap-1.5"
+                className="h-7 text-xs gap-1.5"
                 disabled={!temPermissao('acao-aprovar-ajuste')}
                 onClick={() => irParaAjusteAutomatico(produtoComDeficit)}
               >
@@ -322,9 +331,9 @@ export default function KardexPage() {
       {saidasBloqueadasProd > 0 && (
         <div
           role="alert"
-          className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-3 text-rose-900"
+          className="p-3 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-3 text-rose-900"
         >
-          <AlertOctagon className="size-5 text-rose-600 shrink-0 mt-0.5" />
+          <AlertOctagon className="size-4 text-rose-600 shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm">
             <span className="font-bold">
               Atenção: identificada(s) {saidasBloqueadasProd} tentativa(s) de saída com saldo
@@ -340,8 +349,8 @@ export default function KardexPage() {
       )}
 
       {/* Tabela do Kardex */}
-      <Card className="border-slate-200">
-        <CardHeader className="pb-3">
+      <Card className="border-slate-200 py-3 gap-2">
+        <CardHeader className="px-4 pt-2 pb-2">
           <CardTitle className="text-sm font-bold flex items-center gap-2">
             <FileSpreadsheet className="size-4 text-blue-700" />
             Extrato de movimentações cronológicas ({movsFiltrados.length} lançamentos)
@@ -351,14 +360,18 @@ export default function KardexPage() {
             recuperáveis. Cada saída baixa quantidade mantendo o custo médio ponderado.
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <TabelaWrap>
-            <Table>
+        <CardContent className="px-4 pb-4">
+          <TabelaWrap className="kardex-wrap">
+            {/* min-width garante colunas legíveis; o wrapper (TabelaWrap e a
+                regra main div:has(> table) do main.css) dá a rolagem
+                horizontal controlada em telas estreitas. */}
+            <Table className="kardex-tabela min-w-[900px]">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <Th>Data / hora</Th>
-                  <Th>Produto</Th>
-                  <Th>Tipo / documento</Th>
+                  <Th className="w-[84px]">Data / hora</Th>
+                  <Th className="w-[92px]">Produto</Th>
+                  <Th className="w-[112px]">Doc</Th>
+                  <Th className="w-[116px] min-w-[116px] max-w-[116px]">Situação</Th>
                   <Th>Histórico do movimento</Th>
                   <Th className="text-right bg-emerald-50/50">Qtd entrada</Th>
                   <Th className="text-right bg-emerald-50/50">Custo unit</Th>
@@ -368,7 +381,6 @@ export default function KardexPage() {
                   <Th className="text-right bg-slate-100">Saldo físico</Th>
                   <Th className="text-right bg-slate-100 text-blue-800">Custo médio (CMP)</Th>
                   <Th className="text-right bg-slate-100">Saldo valor total</Th>
-                  <Th className="text-right">Ação</Th>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -423,39 +435,52 @@ export default function KardexPage() {
                         </Td>
 
                         {/* Produto */}
-                        <Td className="whitespace-nowrap font-mono font-bold text-blue-800">
+                        <Td
+                          className="max-w-[92px] truncate font-mono font-bold text-blue-800"
+                          title={m.codigoInventario}
+                        >
                           {m.codigoInventario}
                         </Td>
 
                         {/* Documento */}
-                        <Td className="whitespace-nowrap">
-                          <span className="font-semibold text-slate-800">{m.documentoRef}</span>{' '}
+                        <Td
+                          className="max-w-[112px] truncate whitespace-nowrap"
+                          title={m.documentoRef}
+                        >
+                          <span className="block truncate font-semibold text-slate-800">
+                            {m.documentoRef}
+                          </span>
+                        </Td>
+
+                        {/* Situação: coluna de largura FIXA — flag clicável
+                            (abre o Ajuste Automático já preenchido) ou pill do
+                            tipo; nunca empurra nem quebra as outras colunas. */}
+                        <Td className="w-[116px] min-w-[116px] max-w-[116px] whitespace-nowrap">
                           {saldoNegativo ? (
-                            // Flag/badge CLICÁVEL da linha: abre o Ajuste
-                            // Automático já preenchido (débito gerado, resta
-                            // só a contrapartida/crédito).
                             <button
                               type="button"
                               aria-label={`Ajustar automaticamente o saldo negativo de ${m.codigoInventario} (a corrigir ${num(somarDeficitsDoDia(deficitProd), 2)})`}
                               title={`Saldo negativo — clique para ajustar automaticamente (saldo negativo a corrigir: ${num(somarDeficitsDoDia(deficitProd), 2)})`}
                               disabled={!podeAjustar}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[length:var(--fs-mini)] font-semibold text-[#2563EB] border border-[#BFDBFE] hover:bg-[#DBEAFE] hover:text-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-[#2563EB] disabled:opacity-50 disabled:cursor-not-allowed motion-reduce:transition-none transition-colors"
+                              className="kardex-flag motion-reduce:transition-none"
                               onClick={() => irParaAjusteAutomatico(m.codigoInventario)}
                             >
-                              <Wand2 aria-hidden="true" className="size-3" />
-                              Saldo negativo · {num(somarDeficitsDoDia(deficitProd), 2)}
+                              <Wand2 aria-hidden="true" className="size-3 shrink-0" />
+                              <span className="kardex-flag-text">
+                                Saldo neg. · {num(somarDeficitsDoDia(deficitProd), 2)}
+                              </span>
                             </button>
                           ) : (
                             <Pill
                               tone={isBloqueado ? 't-vermelho' : isEntrada ? 't-verde' : 't-accent'}
                             >
-                              {isBloqueado ? 'Bloqueado' : m.tipo.replace('_', ' ')}
+                              {isBloqueado ? 'Bloqueado' : ROTULO_TIPO[m.tipo] || m.tipo}
                             </Pill>
                           )}
                         </Td>
 
                         {/* Histórico */}
-                        <Td className="max-w-[220px] truncate text-slate-700" title={m.historico}>
+                        <Td className="max-w-[180px] truncate text-slate-700" title={m.historico}>
                           {m.historico}
                         </Td>
 
@@ -494,28 +519,6 @@ export default function KardexPage() {
                         <TdNum className="bg-slate-50 font-bold text-slate-900">
                           <Valor v={m.saldoValorTotal} fmt={brl} />
                         </TdNum>
-
-                        {/* Ação */}
-                        <Td className="whitespace-nowrap text-right">
-                          {saldoNegativo && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-7 text-xs gap-1"
-                              disabled={!temPermissao('acao-aprovar-ajuste')}
-                              title={
-                                temPermissao('acao-aprovar-ajuste')
-                                  ? 'Abrir ajuste em duas pontas pré-preenchido'
-                                  : 'Sem permissão para processar ajustes'
-                              }
-                              onClick={() => irParaAjusteAutomatico(m.codigoInventario)}
-                            >
-                              <Wand2 aria-hidden="true" className="size-3.5" />
-                              Ajustar automaticamente
-                            </Button>
-                          )}
-                        </Td>
                       </TableRow>
                     )
                   })

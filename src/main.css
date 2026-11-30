@@ -605,6 +605,85 @@ main tbody tr:hover td {
   background: #f8fafc;
 }
 
+/* ---- Kardex compacto (v0.0.71) ----
+   Extrato denso: célula com menos respiro vertical para caber mais linhas
+   por tela, coerente com a escala --fs-* (corpo de tabela --fs-sm). O
+   escopo .kardex-tabela evita mudar as demais tabelas do sistema. */
+/* Wrapper: a rolagem horizontal é só da tabela (o container tem overflow-x
+   próprio; a página nunca rola por causa dela). */
+.kardex-wrap {
+  position: relative;
+}
+.kardex-tabela tbody td,
+.kardex-tabela tfoot td {
+  padding-top: 3px;
+  padding-bottom: 3px;
+  vertical-align: middle;
+  font-size: var(--fs-sm);
+}
+.kardex-tabela thead th {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: var(--fs-mini);
+}
+/* Cabeçalho fixo dentro da rolagem vertical do navegador: fica visível
+   enquanto o extrato grande rola, seguindo o topbar sticky. */
+.kardex-tabela thead th {
+  position: sticky;
+  top: calc(var(--h-topbar) + 1px);
+  z-index: 5;
+  background: #f1f5f9;
+}
+.kardex-tabela thead th.bg-emerald-50\/50 {
+  background: #f0fdf4;
+}
+.kardex-tabela thead th.bg-blue-50\/50 {
+  background: #eff6ff;
+}
+/* Row hover: o global pinta o td de #f8fafc por cima dos tons de entrada/
+   saída/bloqueado — aqui o hover preserva o tom da linha. */
+.kardex-tabela tbody tr:hover td {
+  background: inherit;
+}
+
+/* Flag clicável de saldo negativo — coluna "Situação" de 124px fixos.
+   Enxuta: texto truncado com ellipsis (title mostra o valor completo),
+   nunca empurra nem quebra as outras colunas. */
+.kardex-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: var(--accent);
+  border: 1px solid #bfdbfe;
+  font-size: var(--fs-mini);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+.kardex-flag:hover:not(:disabled) {
+  background: #dbeafe;
+  color: var(--accent-text);
+}
+.kardex-flag:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.kardex-flag:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.kardex-flag-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ---- Badges em pílula ---- */
 .badge-pill {
   display: inline-flex;
