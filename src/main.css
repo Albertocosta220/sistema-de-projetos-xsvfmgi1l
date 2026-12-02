@@ -609,10 +609,21 @@ main tbody tr:hover td {
    Extrato denso: célula com menos respiro vertical para caber mais linhas
    por tela, coerente com a escala --fs-* (corpo de tabela --fs-sm). O
    escopo .kardex-tabela evita mudar as demais tabelas do sistema. */
-/* Wrapper: a rolagem horizontal é só da tabela (o container tem overflow-x
-   próprio; a página nunca rola por causa dela). */
+/* Wrapper do extrato: concentra TODA a rolagem (vertical e horizontal) em si.
+   A rolagem vertical é o que sustenta o cabeçalho sticky: um ancestral com
+   overflow visível não compete como container de sticky. */
 .kardex-wrap {
   position: relative;
+  max-height: calc(100dvh - var(--h-topbar) - 140px);
+  overflow-y: auto;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+}
+/* Nenhum ancestral entre o wrapper e a <table> pode virar container de sticky:
+   a div interna do Table (shadcn) e a regra global "main div:has(> table)"
+   ganham overflow visível — a rolagem fica só no .kardex-wrap. */
+.kardex-wrap > div {
+  overflow: visible;
 }
 .kardex-tabela tbody td,
 .kardex-tabela tfoot td {
@@ -626,11 +637,18 @@ main tbody tr:hover td {
   padding-bottom: 4px;
   font-size: var(--fs-mini);
 }
-/* Cabeçalho fixo dentro da rolagem vertical do navegador: fica visível
-   enquanto o extrato grande rola, seguindo o topbar sticky. */
+/* Cabeçalho fixo do extrato (v0.0.71, corrigido): o travamento vive na rolagem
+   vertical do PRÓPRIO wrapper (.kardex-wrap). Motivo do defeito do print: a
+   regra antiga usava top: calc(--h-topbar + 1px) na rolagem da PÁGINA, mas os
+   ancestrais com overflow viravam o container de sticky — o th "grudava" numa
+   div que não rola e viaja com a página, aparecendo sobreposta ao meio das
+   linhas. Agora: top: 0 dentro do wrapper que rola — o navegador recalcula a
+   posição a cada frame, o cabeçalho nunca sai do topo do container e as
+   colunas seguem alinhadas por serem a mesma <table> (larguras th/td
+   nativamente consistentes, inclusive a coluna fixa "Situação"). */
 .kardex-tabela thead th {
   position: sticky;
-  top: calc(var(--h-topbar) + 1px);
+  top: 0;
   z-index: 5;
   background: #f1f5f9;
 }

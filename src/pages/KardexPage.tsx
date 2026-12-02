@@ -362,9 +362,8 @@ export default function KardexPage() {
         </CardHeader>
         <CardContent className="px-4 pb-4">
           <TabelaWrap className="kardex-wrap">
-            {/* min-width garante colunas legíveis; o wrapper (TabelaWrap e a
-                regra main div:has(> table) do main.css) dá a rolagem
-                horizontal controlada em telas estreitas. */}
+            {/* min-width garante colunas legíveis; o .kardex-wrap concentra a
+                rolagem (vertical e horizontal) e sustenta o cabeçalho sticky. */}
             <Table className="kardex-tabela min-w-[900px]">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
