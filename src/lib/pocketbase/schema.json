@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T15:05:06.504Z",
+  "generatedAt": "2026-12-02T15:22:46.539Z",
   "collections": [
     {
       "name": "users",
@@ -29,14 +29,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -86,7 +91,9 @@
           "system": false
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_empresas_local_id ON empresas (localId)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_empresas_local_id ON empresas (localId)"
+      ]
     },
     {
       "name": "usuarios",
@@ -130,7 +137,9 @@
           "system": false
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_usuarios_login ON usuarios (login)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_usuarios_login ON usuarios (login)"
+      ]
     },
     {
       "name": "perfis",
@@ -168,7 +177,9 @@
           "system": false
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_perfis_nome ON perfis (nome)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_perfis_nome ON perfis (nome)"
+      ]
     },
     {
       "name": "empresa_stores",
@@ -194,7 +205,9 @@
           "system": false
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_empresa_stores_empresa ON empresa_stores (empresaId)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_empresa_stores_empresa ON empresa_stores (empresaId)"
+      ]
     },
     {
       "name": "kv_sigef",
@@ -220,7 +233,9 @@
           "system": false
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_kv_sigef_chave ON kv_sigef (chave)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_kv_sigef_chave ON kv_sigef (chave)"
+      ]
     }
   ]
 }
