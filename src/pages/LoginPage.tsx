@@ -1,5 +1,6 @@
 import React, { useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { rotaRegistrada } from '@/lib/rotas'
 import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -34,7 +35,9 @@ export default function LoginPage() {
   useEffect(() => {
     if (pronto && sessao) {
       const de = (location.state as { from?: string } | null)?.from
-      navigate(de && de !== '/login' ? de : '/', { replace: true })
+      // Só volta à rota de origem se ela estiver registrada; nunca para NotFound.
+      const destino = de && rotaRegistrada(de) && !de.startsWith('/login') ? de : '/'
+      navigate(destino, { replace: true })
     }
   }, [pronto, sessao, location.state, navigate])
 

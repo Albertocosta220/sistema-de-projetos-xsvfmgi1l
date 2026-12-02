@@ -34,6 +34,7 @@ import NotFound from '@/pages/NotFound'
 import AparenciaPage from '@/pages/AparenciaPage'
 import type { ReactNode } from 'react'
 import { TELA_POR_ROTA } from '@/types/usuario'
+import { normalizarCaminho } from '@/lib/rotas'
 import { aplicarAparenciaSemSalvar, carregarAparencia } from '@/services/aparenciaCore'
 
 /**
@@ -127,7 +128,9 @@ const TELA_POR_ROTA_ROTULO: Record<string, string> = Object.fromEntries(
 function RotasPorSessao() {
   const location = useLocation()
 
-  if (location.pathname === '/login') {
+  // Barra final (/login/) também é a tela de login; sem isso caía no bloco
+  // autenticado e virava NotFound.
+  if (normalizarCaminho(location.pathname) === '/login') {
     return (
       <ErrorBoundary rotulo="da tela Login">
         <LoginPage />
