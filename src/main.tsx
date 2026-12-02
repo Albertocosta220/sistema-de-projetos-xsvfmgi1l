@@ -14,6 +14,7 @@
  *
  * Assim /login SEMPRE renderiza o formulário — nunca a tela de erro.
  */
+import './main.css'
 
 // ====== Execução ANTES de qualquer import de módulo do app ======
 try {
@@ -50,36 +51,39 @@ try {
   // localStorage indisponível: nada a fazer aqui
 }
 
-// ====== Boot assíncrono: banco → cache (e migração local → banco) ======
+// ====== Boot: banco → cache (e migração local → banco) ANTES do primeiro paint ======
+// A hidratação PRECEDE a montagem do React: providers (Auth/Sigef) leem o
+// espelho já atualizado pelo banco — dados gravados em outro navegador/dispositivo
+// aparecem aqui sem precisar de segundo F5. Teto de 4s: banco lento/indisponível
+// NUNCA prende a tela — o app abre com o espelho local e reconecta depois.
 void prepararBoot()
 
 async function prepararBoot(): Promise<void> {
   try {
     const { hidratar } = await import('./services/bancoService')
-    await hidratar()
+    const teto = new Promise<void>((resolve) => setTimeout(resolve, 4000))
+    await Promise.race([hidratar(), teto])
   } catch (e) {
     console.error('[SIGEF] falha ao hidratar do banco; seguindo com espelho local:', e)
   }
-}
+  try {
+    const { StrictMode } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    const { default: App } = await import('./App')
 
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import App from './App'
-import './main.css'
-
-try {
-  const container = document.getElementById('root')
-  if (!container) throw new Error('Elemento #root não encontrado')
-  createRoot(container).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  )
-} catch (e) {
-  console.error('[SIGEF] falha ao montar o app:', e)
-  document.body.innerHTML =
-    '<div style="font-family:Inter,sans-serif;padding:40px;color:#0F172A">' +
-    '<h1 style="font-size:18px;margin-bottom:8px">SIGEF-ME não pôde ser carregado</h1>' +
-    '<p style="font-size:13px;color:#475569">Recarregue a página. Se o problema ' +
-    'persistir, limpe os dados do site nas configurações do navegador.</p></div>'
+    const container = document.getElementById('root')
+    if (!container) throw new Error('Elemento #root não encontrado')
+    createRoot(container).render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    )
+  } catch (e) {
+    console.error('[SIGEF] falha ao montar o app:', e)
+    document.body.innerHTML =
+      '<div style="font-family:Inter,sans-serif;padding:40px;color:#0F172A">' +
+      '<h1 style="font-size:18px;margin-bottom:8px">SIGEF-ME não pôde ser carregado</h1>' +
+      '<p style="font-size:13px;color:#475569">Recarregue a página. Se o problema ' +
+      'persistir, limpe os dados do site nas configurações do navegador.</p></div>'
+  }
 }

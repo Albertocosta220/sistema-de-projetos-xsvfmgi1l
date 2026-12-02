@@ -93,6 +93,27 @@ export function removerChave(chave: string): void {
   } catch {
     // silencioso
   }
+  if (!ehChaveSincronizavel(chave)) return
+  // Exclusão propagada ao banco: registro kv correspondente é apagado.
+  const existente = registroRemoto(KVMAP, chave)
+  void (async () => {
+    try {
+      if (existente) {
+        await pb.collection('kv_sigef').delete(existente)
+        idsRemotos.get('kv_sigef')?.delete(chave)
+      } else {
+        // id remoto desconhecido: busca o registro antes de apagar
+        const encontrados = await pb
+          .collection('kv_sigef')
+          .getFullList({ filter: `chave = "${chave.replace(/"/g, '\\"')}"` } as any)
+        for (const r of encontrados) {
+          await pb.collection('kv_sigef').delete(r.id)
+        }
+      }
+    } catch (e) {
+      console.warn('[SIGEF] exclusão de chave não sincronizada com o banco:', chave, e)
+    }
+  })()
 }
 
 /**

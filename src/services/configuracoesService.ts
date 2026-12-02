@@ -1,9 +1,13 @@
 /**
- * Configurações gerais do SIGEF-ME — parâmetros do sistema persistidos em
- * localStorage (o projeto não tem banco: os dados vivem no navegador).
+ * Configurações gerais do SIGEF-ME — parâmetros do sistema persistidos no
+ * BANCO COMPARTILHADO (PocketBase via bancoService, coleção kv_sigef):
+ * qualquer usuário no mesmo endereço lê a MESMA configuração.
+ *
  * Extraído de ConfiguracoesPage para que serviços (ex.: simulador DF-e) e
  * telas leiam a MESMA configuração da MESMA chave sem duplicar parsers.
  */
+
+import { lerRaw, gravarRaw } from './bancoService'
 
 export const CHAVE_CONFIGURACOES = 'sigef-configuracoes'
 export const INTERVALO_SEFAZ_MIN_PADRAO = 60
@@ -23,7 +27,7 @@ export const CONFIG_PADRAO: ConfigSigef = {
 
 export function carregarConfiguracoes(): ConfigSigef {
   try {
-    const bruto = localStorage.getItem(CHAVE_CONFIGURACOES)
+    const bruto = lerRaw(CHAVE_CONFIGURACOES)
     if (!bruto) return { ...CONFIG_PADRAO }
     const parsed = JSON.parse(bruto) as Partial<ConfigSigef>
     return {
@@ -42,4 +46,9 @@ export function carregarConfiguracoes(): ConfigSigef {
   } catch {
     return { ...CONFIG_PADRAO }
   }
+}
+
+/** Salva no cache + espelho local e enfileira a sincronização com o banco. */
+export function salvarConfiguracoes(config: ConfigSigef): void {
+  gravarRaw(CHAVE_CONFIGURACOES, JSON.stringify(config))
 }

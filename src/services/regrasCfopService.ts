@@ -1,6 +1,8 @@
 import { DeParaVigente, RegraCfop } from '@/types/sigef'
+import { lerRaw, gravarRaw } from './bancoService'
 
-// Armazenamento dedicado das Regras CFOP (entidade própria, fora do de-para de produtos)
+// Armazenamento dedicado das Regras CFOP (entidade própria, fora do de-para de
+// produtos) — BANCO COMPARTILHADO (kv_sigef via bancoService, espelho local).
 const KEY_REGRAS_CFOP = 'sigef-regras-cfop'
 
 /** CNPJ sentinel usado pelas regras no formato antigo (persistidas como DeParaVigente) */
@@ -12,22 +14,22 @@ function gerarId(): string {
 
 export function carregarRegrasCfop(): RegraCfop[] {
   try {
-    const raw = localStorage.getItem(KEY_REGRAS_CFOP)
+    const raw = lerRaw(KEY_REGRAS_CFOP)
     if (raw) {
       const parsed = JSON.parse(raw)
       if (Array.isArray(parsed)) return parsed as RegraCfop[]
     }
   } catch (e) {
-    console.error('Erro ao carregar regras CFOP do localStorage:', e)
+    console.error('Erro ao carregar regras CFOP:', e)
   }
   return []
 }
 
 export function salvarRegrasCfop(regras: RegraCfop[]): void {
   try {
-    localStorage.setItem(KEY_REGRAS_CFOP, JSON.stringify(regras))
+    gravarRaw(KEY_REGRAS_CFOP, JSON.stringify(regras))
   } catch (e) {
-    console.error('Erro ao salvar regras CFOP no localStorage:', e)
+    console.error('Erro ao salvar regras CFOP:', e)
   }
 }
 

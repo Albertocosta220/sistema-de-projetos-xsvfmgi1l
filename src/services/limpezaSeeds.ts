@@ -1,5 +1,6 @@
 import { BackupHistorico, DadosEmpresaStore, DocumentoFiscal, Empresa } from '@/types/sigef'
 import { MARCADOR_XML_COMPACTADO } from './storageService'
+import { lerRaw, gravarRaw, removerChave } from './bancoService'
 
 const KEY_EMPRESA_ATIVA = 'sigef_empresa_ativa_id'
 const KEY_EMPRESAS_CADASTRO = 'sigef_empresas_lista'
@@ -93,7 +94,7 @@ export function limparDadosSeedsOneShot(): void {
     }
 
     // 4. Backups registrados com dados de exemplo (referenciam empresas removidas)
-    const backupsRaw = localStorage.getItem(KEY_BACKUP_HISTORICO)
+    const backupsRaw = lerRaw(KEY_BACKUP_HISTORICO)
     if (backupsRaw) {
       try {
         const backups: BackupHistorico[] = JSON.parse(backupsRaw)
@@ -103,9 +104,9 @@ export function limparDadosSeedsOneShot(): void {
         })
         if (restantes.length !== backups.length) {
           if (restantes.length > 0) {
-            localStorage.setItem(KEY_BACKUP_HISTORICO, JSON.stringify(restantes))
+            gravarRaw(KEY_BACKUP_HISTORICO, JSON.stringify(restantes))
           } else {
-            localStorage.removeItem(KEY_BACKUP_HISTORICO)
+            removerChave(KEY_BACKUP_HISTORICO)
           }
         }
       } catch {
@@ -117,7 +118,7 @@ export function limparDadosSeedsOneShot(): void {
     //    cProd 'CFOP-XXXX' e cnpjFornecedor 00000000000000 (formato legado) OU como
     //    entidades com ids do de-para de exemplo. Regras criadas pelo usuário
     //    (ids gerados via gerarId) nunca são removidas.
-    const regrasRaw = localStorage.getItem('sigef-regras-cfop')
+    const regrasRaw = lerRaw('sigef-regras-cfop')
     if (regrasRaw) {
       try {
         const regras = JSON.parse(regrasRaw) as Array<{ id: string }>
@@ -125,9 +126,9 @@ export function limparDadosSeedsOneShot(): void {
           const restantes = regras.filter((r) => !IDS_SEED_REGRAS_CFOP.includes(r.id))
           if (restantes.length !== regras.length) {
             if (restantes.length > 0) {
-              localStorage.setItem('sigef-regras-cfop', JSON.stringify(restantes))
+              gravarRaw('sigef-regras-cfop', JSON.stringify(restantes))
             } else {
-              localStorage.removeItem('sigef-regras-cfop')
+              removerChave('sigef-regras-cfop')
             }
           }
         }

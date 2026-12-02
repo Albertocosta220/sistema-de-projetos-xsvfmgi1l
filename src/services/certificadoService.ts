@@ -1,14 +1,17 @@
 import forge from 'node-forge'
 
 /**
- * Certificado Digital A1 (.pfx/.p12) — 100% no navegador.
+ * Certificado Digital A1 (.pfx/.p12).
  * O arquivo é parseado com node-forge (PKCS#12) usando a senha informada.
- * Guarda em localStorage:
+ * Guarda NO BANCO COMPARTILHADO (kv_sigef via bancoService, com espelho local):
  *   - 'sigef-certificado-a1'  → metadados + pfx em base64 (para reinstalar sem re-upload)
  *   - 'sigef-certificado-a1-senha' → senha do .pfx (necessária para assinaturas
  *     futuras; o usuário é avisado do risco na tela)
- * A senha NUNCA fica em código ou constante.
+ * A senha NUNCA fica em código ou constante. Compartilhado no banco: qualquer
+ * usuário do mesmo endereço usa o MESMO certificado — decisão da migração
+ * v0.0.71 (um único certificado da empresa, instalado uma única vez).
  */
+import { lerRaw, gravarRaw, removerChave } from './bancoService'
 
 const KEY_CERT = 'sigef-certificado-a1'
 const KEY_SENHA = 'sigef-certificado-a1-senha'
@@ -34,7 +37,7 @@ export interface ResultadoInstalacao {
 
 function ler(): CertificadoA1 | null {
   try {
-    const raw = localStorage.getItem(KEY_CERT)
+    const raw = lerRaw(KEY_CERT)
     if (!raw) return null
     return JSON.parse(raw) as CertificadoA1
   } catch {
@@ -43,7 +46,7 @@ function ler(): CertificadoA1 | null {
 }
 
 function gravar(cert: CertificadoA1) {
-  localStorage.setItem(KEY_CERT, JSON.stringify(cert))
+  gravarRaw(KEY_CERT, JSON.stringify(cert))
 }
 
 /** Extrai CNPJ (OID 2.5.29.17 otherName /_subjectKeyIdentifier não cobre) — busca padrão CNPJ no subject. */
@@ -204,7 +207,7 @@ export function instalarCertificadoA1(
   gravar(cert)
   // Persiste a senha para o sistema conseguir usar o certificado onde precisar
   // (assinaturas/autenticação mTLS). Aviso de risco exibido na tela.
-  localStorage.setItem(KEY_SENHA, senha)
+  gravarRaw(KEY_SENHA, senha)
   return { cert, senha }
 }
 
@@ -212,7 +215,7 @@ export function instalarCertificadoA1(
 export function reinstalarDoStorage(): CertificadoA1 | null {
   const cert = ler()
   if (!cert) return null
-  const senha = localStorage.getItem(KEY_SENHA)
+  const senha = lerRaw(KEY_SENHA)
   if (!senha) return cert // metadados existem; sem senha não valida de novo
   try {
     parsePfx(cert.pfxBase64, senha, cert.nomeArquivo)
@@ -227,12 +230,12 @@ export function carregarCertificado(): CertificadoA1 | null {
 }
 
 export function removerCertificado() {
-  localStorage.removeItem(KEY_CERT)
-  localStorage.removeItem(KEY_SENHA)
+  removerChave(KEY_CERT)
+  removerChave(KEY_SENHA)
 }
 
 export function obterSenhaCertificado(): string | null {
-  return localStorage.getItem(KEY_SENHA)
+  return lerRaw(KEY_SENHA)
 }
 
 /** Certificado ativo = instalado e não vencido. */

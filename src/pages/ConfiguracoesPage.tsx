@@ -7,26 +7,17 @@ import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import {
   carregarConfiguracoes,
+  salvarConfiguracoes,
   ConfigSigef,
-  CHAVE_CONFIGURACOES,
 } from '@/services/configuracoesService'
 
 export default function ConfiguracoesPage() {
   const [config, setConfig] = useState<ConfigSigef>(carregarConfiguracoes)
   const [intervaloTexto, setIntervaloTexto] = useState(String(config.intervaloSefazMin))
 
-  // Reage a mudanças feitas em outra aba da mesma sessão
-  useEffect(() => {
-    const sincronizar = (e: StorageEvent) => {
-      if (e.key === CHAVE_CONFIGURACOES) setConfig(carregarConfiguracoes())
-    }
-    window.addEventListener('storage', sincronizar)
-    return () => window.removeEventListener('storage', sincronizar)
-  }, [])
-
   const salvar = (proximo: ConfigSigef) => {
     const comData = { ...proximo, atualizadoEm: new Date().toISOString() }
-    localStorage.setItem(CHAVE_CONFIGURACOES, JSON.stringify(comData))
+    salvarConfiguracoes(comData)
     setConfig(comData)
   }
 
@@ -49,7 +40,7 @@ export default function ConfiguracoesPage() {
     <div>
       <PageHead
         titulo="Configurações"
-        subtitulo="Parâmetros gerais do SIGEF-ME. Os valores ficam salvos neste navegador (localStorage)."
+        subtitulo="Parâmetros gerais do SIGEF-ME, compartilhados entre todos os usuários do sistema (banco de dados)."
       />
 
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">

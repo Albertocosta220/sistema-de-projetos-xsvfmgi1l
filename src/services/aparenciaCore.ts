@@ -1,5 +1,8 @@
 // Núcleo da aparência SIGEF-ME — 12 temas + fonte/densidade/largura/extensão.
-// Persistência em localStorage ('sigef-aparencia'); aplicação via variáveis CSS.
+// Persistência no BANCO COMPARTILHADO (kv_sigef via bancoService, chave
+// 'sigef-aparencia'); aplicação via variáveis CSS.
+import { lerRaw, gravarRaw, removerChave } from './bancoService'
+
 export type TemaId =
   | 'noite'
   | 'claro'
@@ -222,18 +225,19 @@ export function normalizarAparencia(bruta: unknown): Aparencia {
 
 export function carregarAparencia(): Aparencia {
   try {
-    const raw = localStorage.getItem(CHAVE)
+    const raw = lerRaw(CHAVE)
     return normalizarAparencia(raw ? JSON.parse(raw) : null)
   } catch {
     return { ...PADRAO }
   }
 }
 
+/** Persiste no cache + espelho local e enfileira a sincronização com o banco. */
 export function salvarAparencia(a: Aparencia): void {
   try {
-    localStorage.setItem(CHAVE, JSON.stringify(a))
+    gravarRaw(CHAVE, JSON.stringify(a))
   } catch {
-    // localStorage indisponível (modo privado, quota) — mantém só em memória.
+    // storage indisponível (modo privado, quota) — mantém só em memória.
   }
 }
 
@@ -267,7 +271,7 @@ export function aplicarAparenciaSemSalvar(a: Aparencia): void {
 
 export function restaurarPadrao(): void {
   try {
-    localStorage.removeItem(CHAVE)
+    removerChave(CHAVE)
   } catch {
     // ignora
   }
