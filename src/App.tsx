@@ -30,7 +30,6 @@ import VerificacaoLupoPage from '@/pages/VerificacaoLupoPage'
 import ConfiguracoesPage from '@/pages/ConfiguracoesPage'
 import UsuariosPage from '@/pages/UsuariosPage'
 import PerfisPage from '@/pages/PerfisPage'
-import NotFound from '@/pages/NotFound'
 import AparenciaPage from '@/pages/AparenciaPage'
 import type { ReactNode } from 'react'
 import { TELA_POR_ROTA } from '@/types/usuario'
@@ -158,7 +157,14 @@ function RotasPorSessao() {
           {/* /login é tratado ANTES deste bloco (RotasPorSessao) — uma rota
               Navigate para "/" aqui virava redirect em loop: logado, /login
               voltava ao Painel; sem sessão, o guard devolvia ao /login. */}
-          <Route path="*" element={<NotFound />} />
+          {/* Coringa: qualquer caminho não registrado leva à raiz ("/"), que
+              resolve os dois estados — sem sessão, o RotaProtegida manda ao
+              /login; com sessão, abre o Painel. Nunca existe tela
+              "página não encontrada": o sintoma que o usuário caía no coringa
+              (currentRoute: "*" → NotFound) é eliminado na origem. A query
+              string (?v=...) da URL original não chega ao Navigate, mas "/"
+              ignora query em qualquer caso. */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </SigefProvider>
     </ErrorBoundary>
