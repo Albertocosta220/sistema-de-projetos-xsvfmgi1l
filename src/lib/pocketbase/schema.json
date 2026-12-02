@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T15:22:46.539Z",
+  "generatedAt": "2026-12-02T15:33:10.131Z",
   "collections": [
     {
       "name": "users",
@@ -29,19 +29,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
       "indexes": [
@@ -89,11 +84,23 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_empresas_local_id ON empresas (localId)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_empresas_local_id ON empresas (localId)"]
     },
     {
       "name": "usuarios",
@@ -135,11 +142,23 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_usuarios_login ON usuarios (login)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_usuarios_login ON usuarios (login)"]
     },
     {
       "name": "perfis",
@@ -175,11 +194,23 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_perfis_nome ON perfis (nome)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_perfis_nome ON perfis (nome)"]
     },
     {
       "name": "empresa_stores",
@@ -203,11 +234,23 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_empresa_stores_empresa ON empresa_stores (empresaId)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_empresa_stores_empresa ON empresa_stores (empresaId)"]
     },
     {
       "name": "kv_sigef",
@@ -231,11 +274,23 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_kv_sigef_chave ON kv_sigef (chave)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_kv_sigef_chave ON kv_sigef (chave)"]
     }
   ]
 }
