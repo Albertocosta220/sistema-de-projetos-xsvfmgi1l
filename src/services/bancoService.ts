@@ -12,8 +12,10 @@ import { toast } from '@/hooks/use-toast'
  *   2. a reconciliação roda a CADA boot e é idempotente: só grava o que falta
  *      no banco ou está com colunas/JSON diferentes (comparação antes de gravar).
  *      Não há flag "migrado": uma migração que falhou é refeita sozinha;
- *   3. cada gravação preenche as COLUNAS reais (login/nome/perfilId/ativo, etc.)
- *      além do JSON completo em dadosJson/valorJson;
+ *   3. 400 "Failed to create record" por violação do índice único é reconciliação
+ *      normal: PATCH no registro existente (buscado pela chave natural) e, só se
+ *      ele sumiu, uma nova tentativa de criação. Uma chave que falha não impede
+ *      as demais de subir.
  *   4. nada local é apagado: dados locais sem registro remoto são enviados.
  *
  * Sem rede, o app segue funcionando pelo espelho local e reenvia na próxima
@@ -202,6 +204,8 @@ interface Colecao {
   chaveLocal?: string
   /** Chave natural (valor que identifica o registro no banco). */
   chaveDe: (x: any) => string
+  /** Coluna que guarda a chave natural no banco (índice único) — usada no PATCH de fallback. */
+  campoChave: string
   /** Campos-coluna preenchidos além do JSON (sempre gravados, nunca só dadosJson). */
   colunas: (x: any) => Record<string, unknown>
 }
@@ -213,6 +217,7 @@ const USUARIOS: Colecao = {
   campoJson: 'dadosJson',
   chaveLocal: 'sigef-usuarios',
   chaveDe: (x) => String(x?.login ?? ''),
+  campoChave: 'login',
   colunas: (x) => ({
     login: String(x?.login ?? ''),
     nome: String(x?.nome ?? ''),
@@ -226,6 +231,7 @@ const PERFIS: Colecao = {
   campoJson: 'dadosJson',
   chaveLocal: 'sigef-perfis',
   chaveDe: (x) => String(x?.nome ?? ''),
+  campoChave: 'nome',
   colunas: (x) => ({
     nome: String(x?.nome ?? ''),
     descricao: String(x?.descricao ?? ''),
@@ -238,6 +244,7 @@ const EMPRESAS: Colecao = {
   campoJson: 'dadosJson',
   chaveLocal: 'sigef_empresas_lista',
   chaveDe: (x) => String(x?.localId || x?.id || ''),
+  campoChave: 'localId',
   colunas: (x) => ({
     localId: String(x?.localId || x?.id || ''),
     cnpj: String(x?.cnpj ?? ''),
@@ -251,6 +258,7 @@ const EMPRESA_STORES: Colecao = {
   nome: 'empresa_stores',
   campoJson: 'dadosJson',
   chaveDe: (x) => String(x?.empresaId ?? ''),
+  campoChave: 'empresaId',
   colunas: (x) => ({ empresaId: String(x?.empresaId ?? '') }),
 }
 
@@ -259,6 +267,7 @@ const KV: Colecao = {
   nome: 'kv_sigef',
   campoJson: 'valorJson',
   chaveDe: (x) => String(x?.chave ?? ''),
+  campoChave: 'chave',
   colunas: (x) => ({ chave: String(x?.chave ?? '') }),
 }
 
@@ -315,6 +324,27 @@ function indexarRemotos(c: Colecao, registros: any[]) {
   remotos.set(c.nome, mapa)
 }
 
+/** Escapa aspas duplas para uso em filtro do PocketBase. */
+const escaparFiltro = (v: string) => v.replace(/"/g, '\\"')
+
+/** Busca o registro existente pela chave natural (índice único da coleção). */
+async function buscarPorChave(c: Colecao, chave: string): Promise<any | null> {
+  try {
+    return await pb
+      .collection(c.nome)
+      .getFirstListItem(`${c.campoChave} = "${escaparFiltro(chave)}"` as any)
+  } catch (e: any) {
+    if (e?.status === 404) return null
+    throw e
+  }
+}
+
+function ehErroUnicidade(e: any): boolean {
+  // 400 "Failed to create record" com violação de índice único (chave já existe).
+  const msg = String(e?.response?.message ?? e?.message ?? '')
+  return e?.status === 400 && /failed to create record|unique/i.test(msg)
+}
+
 /** Cria ou atualiza o registro SOMENTE se o conteúdo for diferente do que está no banco. */
 async function upsertRegistro(c: Colecao, chave: string, dados: Record<string, unknown>) {
   const assinatura = JSON.stringify(dados)
@@ -331,8 +361,23 @@ async function upsertRegistro(c: Colecao, chave: string, dados: Record<string, u
       mapa.delete(chave) // apagado fora do app: recria abaixo
     }
   }
-  const criado = await pb.collection(c.nome).create(dados)
-  mapa.set(chave, { id: criado.id, assinatura })
+  try {
+    const criado = await pb.collection(c.nome).create(dados)
+    mapa.set(chave, { id: criado.id, assinatura })
+  } catch (e: any) {
+    if (!ehErroUnicidade(e)) throw e
+    // A chave já existe no banco (outra sessão/hidratação anterior criou o
+    // registro): reconciliação normal — PATCH no existente, nunca erro fatal.
+    const existente = await buscarPorChave(c, chave)
+    if (!existente?.id) {
+      // Sumiu entre o 400 e a busca: tenta criar uma única vez de novo.
+      const recriado = await pb.collection(c.nome).create(dados)
+      mapa.set(chave, { id: recriado.id, assinatura })
+      return
+    }
+    await pb.collection(c.nome).update(existente.id, dados)
+    mapa.set(chave, { id: existente.id, assinatura })
+  }
 }
 
 /** Apaga do banco os registros cuja chave saiu da lista local. */
@@ -455,17 +500,19 @@ async function drenar(): Promise<void> {
     if (estado === 'salvando') mudarEstado('sincronizado')
     return
   }
-  try {
-    for (const chave of pendentes) {
+  // Falha em UMA chave não impede as demais de subir: cada chave é isolada.
+  let falhou = false
+  for (const chave of pendentes) {
+    try {
       await escreverChaveNoBanco(chave)
+    } catch (e) {
+      falhou = true
+      console.error('[SIGEF] falha ao sincronizar chave com o banco:', chave, e)
+      fila.add(chave) // devolve à fila: a próxima gravação (ou abertura) tenta de novo
     }
-    mudarEstado('sincronizado')
-  } catch (e) {
-    console.error('[SIGEF] falha ao sincronizar com o banco:', e)
-    // Devolve à fila: a próxima gravação (ou abertura) tenta de novo
-    pendentes.forEach((k) => fila.add(k))
-    mudarEstado('erro')
   }
+  if (falhou) mudarEstado('erro')
+  else mudarEstado('sincronizado')
 }
 
 // ============ Hidratação: banco ⇄ espelho local (reconciliação idempotente) ============
