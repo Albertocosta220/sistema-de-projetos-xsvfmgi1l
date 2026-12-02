@@ -1,18 +1,23 @@
 import pb from '@/lib/pocketbase/client'
+import { toast } from '@/hooks/use-toast'
 
 /**
  * Camada de persistência no PocketBase (Skip Cloud) com espelho local.
  *
  * Todo o sistema continua lendo/escrevendo por chaves string (mesmas assinaturas
  * síncronas de antes — as telas não mudam), mas agora:
- *   1. na carga, `hidratar()` busca o estado do banco e sobrescreve o cache;
- *   2. cada gravação atualiza o cache + espelho no localStorage e enfileira a
- *      escrita no PocketBase (debounce curto);
- *   3. se o banco está vazio e o navegador tem dados (primeira migração), tudo
- *      é COPIADO para o banco — os dados locais nunca são apagados.
+ *   1. na carga, `hidratar()` lê TODAS as coleções do banco e as mescla com o
+ *      espelho local (listas: união por chave natural, remoto prevalece em
+ *      conflito; stores/chaves simples: remoto prevalece quando existe);
+ *   2. a reconciliação roda a CADA boot e é idempotente: só grava o que falta
+ *      no banco ou está com colunas/JSON diferentes (comparação antes de gravar).
+ *      Não há flag "migrado": uma migração que falhou é refeita sozinha;
+ *   3. cada gravação preenche as COLUNAS reais (login/nome/perfilId/ativo, etc.)
+ *      além do JSON completo em dadosJson/valorJson;
+ *   4. nada local é apagado: dados locais sem registro remoto são enviados.
  *
  * Sem rede, o app segue funcionando pelo espelho local e reenvia na próxima
- * gravação (estado 'erro'/'offline' fica observável para a UI).
+ * gravação ou abertura (aviso discreto via toast quando a sincronização falha).
  */
 
 export type EstadoSync = 'sincronizado' | 'salvando' | 'offline' | 'erro'
@@ -94,20 +99,25 @@ export function removerChave(chave: string): void {
     // silencioso
   }
   if (!ehChaveSincronizavel(chave)) return
-  // Exclusão propagada ao banco: registro kv correspondente é apagado.
-  const existente = registroRemoto(KVMAP, chave)
+  const colecao = colecaoDaChave(chave)
+  if (colecao.chaveLocal) return // listas são reescritas inteiras, não apagadas por chave
+  // Exclusão propagada ao banco: o registro correspondente é apagado.
+  const ehStore = colecao === EMPRESA_STORES
+  const valor = ehStore ? chave.slice(CHAVE_EMPRESA_STORE.length) : chave
+  const campo = ehStore ? 'empresaId' : 'chave'
+  const existente = remotos.get(colecao.nome)?.get(valor)
   void (async () => {
     try {
       if (existente) {
-        await pb.collection('kv_sigef').delete(existente)
-        idsRemotos.get('kv_sigef')?.delete(chave)
+        await pb.collection(colecao.nome).delete(existente.id)
+        remotos.get(colecao.nome)?.delete(valor)
       } else {
         // id remoto desconhecido: busca o registro antes de apagar
         const encontrados = await pb
-          .collection('kv_sigef')
-          .getFullList({ filter: `chave = "${chave.replace(/"/g, '\\"')}"` } as any)
+          .collection(colecao.nome)
+          .getFullList({ filter: `${campo} = "${valor.replace(/"/g, '\\"')}"` } as any)
         for (const r of encontrados) {
-          await pb.collection('kv_sigef').delete(r.id)
+          await pb.collection(colecao.nome).delete(r.id)
         }
       }
     } catch (e) {
@@ -156,9 +166,22 @@ export function observarSync(fn: (e: EstadoSync) => void): () => void {
   return () => ouvintes.delete(fn)
 }
 
+function avisarFalhaSync() {
+  try {
+    toast({
+      title: 'Sincronização com o banco pendente',
+      description:
+        'Seus dados continuam salvos neste navegador e serão enviados na próxima tentativa.',
+    })
+  } catch {
+    // aviso é best-effort
+  }
+}
+
 function mudarEstado(novo: EstadoSync) {
   if (estado === novo) return
   estado = novo
+  if (novo === 'erro' || novo === 'offline') avisarFalhaSync()
   ouvintes.forEach((fn) => {
     try {
       fn(novo)
@@ -168,150 +191,230 @@ function mudarEstado(novo: EstadoSync) {
   })
 }
 
-// ============ Escritas no banco (coleção por tipo de chave) ============
+// ============ Coleções do banco ============
 
-interface MapeamentoColecao {
-  colecao: string
-  campoChave: string
+interface Colecao {
+  /** Nome da coleção no PocketBase. */
+  nome: string
+  /** Campo com o JSON completo do registro. */
   campoJson: string
-  extrairChave: (registro: any) => string
+  /** Chave do localStorage quando a coleção guarda uma LISTA (um registro por item). */
+  chaveLocal?: string
+  /** Chave natural (valor que identifica o registro no banco). */
+  chaveDe: (x: any) => string
+  /** Campos-coluna preenchidos além do JSON (sempre gravados, nunca só dadosJson). */
+  colunas: (x: any) => Record<string, unknown>
 }
 
 const CHAVE_EMPRESA_STORE = 'sigef_store_empresa_'
 
-function mapeamentoDaChave(chave: string): MapeamentoColecao | null {
-  if (chave === 'sigef-usuarios')
-    return {
-      colecao: 'usuarios',
-      campoChave: 'login',
-      campoJson: 'dadosJson',
-      extrairChave: (r) => r?.login ?? '',
-    }
-  if (chave === 'sigef-perfis')
-    return {
-      colecao: 'perfis',
-      campoChave: 'nome',
-      campoJson: 'dadosJson',
-      extrairChave: (r) => r?.nome ?? '',
-    }
-  if (chave === 'sigef_empresas_lista')
-    return {
-      colecao: 'empresas',
-      campoChave: 'localId',
-      campoJson: 'dadosJson',
-      extrairChave: (r) => r?.localId ?? '',
-    }
-  if (chave.startsWith(CHAVE_EMPRESA_STORE))
-    return {
-      colecao: 'empresa_stores',
-      campoChave: 'empresaId',
-      campoJson: 'dadosJson',
-      extrairChave: (r) => r?.empresaId ?? '',
-    }
-  return null
+const USUARIOS: Colecao = {
+  nome: 'usuarios',
+  campoJson: 'dadosJson',
+  chaveLocal: 'sigef-usuarios',
+  chaveDe: (x) => String(x?.login ?? ''),
+  colunas: (x) => ({
+    login: String(x?.login ?? ''),
+    nome: String(x?.nome ?? ''),
+    perfilId: String(x?.perfilId ?? ''),
+    ativo: !!x?.ativo,
+  }),
 }
 
-/** ids dos registros remotos por coleção/chave — populado na hidratação. */
-const idsRemotos = new Map<string, Map<string, string>>() // colecao → (valorChave → recordId)
-
-function registroRemoto(m: MapeamentoColecao, valorChave: string): string | undefined {
-  return idsRemotos.get(m.colecao)?.get(valorChave)
+const PERFIS: Colecao = {
+  nome: 'perfis',
+  campoJson: 'dadosJson',
+  chaveLocal: 'sigef-perfis',
+  chaveDe: (x) => String(x?.nome ?? ''),
+  colunas: (x) => ({
+    nome: String(x?.nome ?? ''),
+    descricao: String(x?.descricao ?? ''),
+    sistema: !!x?.sistema,
+  }),
 }
 
-function registrarIdRemoto(m: MapeamentoColecao, valorChave: string, id: string) {
-  if (!idsRemotos.has(m.colecao)) idsRemotos.set(m.colecao, new Map())
-  idsRemotos.get(m.colecao)!.set(valorChave, id)
+const EMPRESAS: Colecao = {
+  nome: 'empresas',
+  campoJson: 'dadosJson',
+  chaveLocal: 'sigef_empresas_lista',
+  chaveDe: (x) => String(x?.localId || x?.id || ''),
+  colunas: (x) => ({
+    localId: String(x?.localId || x?.id || ''),
+    cnpj: String(x?.cnpj ?? ''),
+    nomeFantasia: String(x?.nomeFantasia ?? ''),
+    razaoSocial: String(x?.razaoSocial ?? ''),
+  }),
+}
+
+/** Uma store inteira por empresa (documento fiscal único). */
+const EMPRESA_STORES: Colecao = {
+  nome: 'empresa_stores',
+  campoJson: 'dadosJson',
+  chaveDe: (x) => String(x?.empresaId ?? ''),
+  colunas: (x) => ({ empresaId: String(x?.empresaId ?? '') }),
+}
+
+/** Chaves simples (chave → valorJson). */
+const KV: Colecao = {
+  nome: 'kv_sigef',
+  campoJson: 'valorJson',
+  chaveDe: (x) => String(x?.chave ?? ''),
+  colunas: (x) => ({ chave: String(x?.chave ?? '') }),
+}
+
+const LISTAS: Colecao[] = [USUARIOS, PERFIS, EMPRESAS]
+
+function colecaoDaChave(chave: string): Colecao {
+  const lista = LISTAS.find((c) => c.chaveLocal === chave)
+  if (lista) return lista
+  return chave.startsWith(CHAVE_EMPRESA_STORE) ? EMPRESA_STORES : KV
+}
+
+// ============ Índice dos registros remotos (id + assinatura do conteúdo) ============
+
+interface RegistroRemoto {
+  id: string
+  /** Conteúdo como está no banco (colunas + JSON) — serve para não regravar igual. */
+  assinatura: string
+}
+
+/** colecao → (chave natural → registro remoto). */
+const remotos = new Map<string, Map<string, RegistroRemoto>>()
+
+function mapaDe(c: Colecao): Map<string, RegistroRemoto> {
+  let m = remotos.get(c.nome)
+  if (!m) {
+    m = new Map()
+    remotos.set(c.nome, m)
+  }
+  return m
+}
+
+function assinaturaRemota(c: Colecao, r: any): string {
+  return JSON.stringify({ ...c.colunas(r), [c.campoJson]: String(r?.[c.campoJson] ?? '') })
+}
+
+/**
+ * Chave natural de um registro remoto. Em listas, a chave vem do JSON completo
+ * (cobre o legado com colunas vazias); senão, das colunas.
+ */
+function chaveDoRegistro(c: Colecao, r: any): string {
+  if (c.chaveLocal) {
+    const doJson = c.chaveDe(itemDoRegistro(c, r))
+    if (doJson) return doJson
+  }
+  return c.chaveDe(r)
+}
+
+function indexarRemotos(c: Colecao, registros: any[]) {
+  const mapa = new Map<string, RegistroRemoto>()
+  for (const r of registros) {
+    const k = chaveDoRegistro(c, r)
+    if (k && r?.id) mapa.set(k, { id: r.id, assinatura: assinaturaRemota(c, r) })
+  }
+  remotos.set(c.nome, mapa)
+}
+
+/** Cria ou atualiza o registro SOMENTE se o conteúdo for diferente do que está no banco. */
+async function upsertRegistro(c: Colecao, chave: string, dados: Record<string, unknown>) {
+  const assinatura = JSON.stringify(dados)
+  const mapa = mapaDe(c)
+  const atual = mapa.get(chave)
+  if (atual && atual.assinatura === assinatura) return
+  if (atual) {
+    try {
+      await pb.collection(c.nome).update(atual.id, dados)
+      mapa.set(chave, { id: atual.id, assinatura })
+      return
+    } catch (e: any) {
+      if (e?.status !== 404) throw e
+      mapa.delete(chave) // apagado fora do app: recria abaixo
+    }
+  }
+  const criado = await pb.collection(c.nome).create(dados)
+  mapa.set(chave, { id: criado.id, assinatura })
+}
+
+/** Apaga do banco os registros cuja chave saiu da lista local. */
+async function removerAusentes(c: Colecao, chavesAtuais: Set<string>) {
+  const mapa = remotos.get(c.nome)
+  if (!mapa) return
+  for (const [k, reg] of [...mapa.entries()]) {
+    if (chavesAtuais.has(k)) continue
+    try {
+      await pb.collection(c.nome).delete(reg.id)
+    } catch {
+      // já removido em outro lugar
+    }
+    mapa.delete(k)
+  }
+}
+
+/** Item da lista a partir do registro: JSON completo; sem JSON útil, reconstrói das colunas. */
+function itemDoRegistro(c: Colecao, r: any): any {
+  try {
+    const obj = JSON.parse(String(r?.[c.campoJson] ?? ''))
+    if (obj && typeof obj === 'object') return obj
+  } catch {
+    // JSON ausente/corrompido: usa as colunas abaixo
+  }
+  return { ...c.colunas(r) }
+}
+
+// ============ Escritas no banco ============
+
+/** Lê a lista local (array) ou [] se ausente/inválida. */
+function lerListaLocal(chave: string): unknown[] {
+  const raw = mem.get(chave)
+  if (raw == null) return []
+  try {
+    const p = JSON.parse(raw)
+    return Array.isArray(p) ? p : []
+  } catch {
+    return []
+  }
 }
 
 async function escreverChaveNoBanco(chave: string): Promise<void> {
   const raw = mem.get(chave)
   if (raw === undefined) return
-  const m = mapeamentoDaChave(chave)
+  const c = colecaoDaChave(chave)
 
-  if (!m) {
-    // Chave simples → kv_sigef (chave → valorJson)
-    const existente = registroRemoto(
-      {
-        colecao: 'kv_sigef',
-        campoChave: 'chave',
-        campoJson: 'valorJson',
-        extrairChave: (r) => r?.chave ?? '',
-      },
-      chave,
-    )
-    const dados = { chave, valorJson: raw }
-    if (existente) {
-      await pb.collection('kv_sigef').update(existente, dados)
-    } else {
-      const criado = await pb.collection('kv_sigef').create(dados)
-      registrarIdRemoto(
-        {
-          colecao: 'kv_sigef',
-          campoChave: 'chave',
-          campoJson: 'valorJson',
-          extrairChave: (r) => r?.chave ?? '',
-        },
-        chave,
-        criado.id,
-      )
+  if (c.chaveLocal) {
+    // Lista: um registro por item; colunas e JSON sempre juntos.
+    let lista: unknown[]
+    try {
+      const parsed = JSON.parse(raw)
+      if (!Array.isArray(parsed)) return
+      lista = parsed
+    } catch {
+      return // conteúdo inválido: não sobrescreve o banco com lixo
     }
+    const atuais = new Set<string>()
+    for (const item of lista) {
+      const k = c.chaveDe(item)
+      if (!k) continue
+      atuais.add(k)
+      await upsertRegistro(c, k, { ...c.colunas(item), [c.campoJson]: JSON.stringify(item) })
+    }
+    await removerAusentes(c, atuais)
     return
   }
 
-  // Coleção "lista": cada elemento do array vira um registro (upsert por chave;
-  // elementos removidos do array são apagados do banco).
-  let lista: any[] = []
-  try {
-    const parsed = JSON.parse(raw)
-    if (Array.isArray(parsed)) lista = parsed
-  } catch {
-    return // conteúdo inválido: não sobrescreve o banco com lixo
-  }
-  const valorChave = chave.startsWith(CHAVE_EMPRESA_STORE)
-    ? chave.slice(CHAVE_EMPRESA_STORE.length)
-    : ''
-
-  if (m.colecao === 'empresa_stores') {
-    // A store inteira da empresa é UM registro (documento fiscal único).
-    const existente = registroRemoto(m, valorChave)
-    const dados = { empresaId: valorChave, dadosJson: raw }
-    if (existente) {
-      await pb.collection(m.colecao).update(existente, dados)
-    } else {
-      const criado = await pb.collection(m.colecao).create(dados)
-      registrarIdRemoto(m, valorChave, criado.id)
+  if (c === EMPRESA_STORES) {
+    try {
+      JSON.parse(raw)
+    } catch {
+      return // store inválida: não grava
     }
+    const k = chave.slice(CHAVE_EMPRESA_STORE.length)
+    if (!k) return
+    await upsertRegistro(c, k, { ...c.colunas({ empresaId: k }), [c.campoJson]: raw })
     return
   }
 
-  const chavesAtuais = new Set<string>()
-  for (const item of lista) {
-    const vk = m.extrairChave(item)
-    if (!vk) continue
-    chavesAtuais.add(vk)
-    const existente = registroRemoto(m, vk)
-    const dados = { [m.campoChave]: vk, [m.campoJson]: JSON.stringify(item) }
-    if (existente) {
-      await pb.collection(m.colecao).update(existente, dados)
-    } else {
-      const criado = await pb.collection(m.colecao).create(dados)
-      registrarIdRemoto(m, vk, criado.id)
-    }
-  }
-  // Remove do banco registros que saíram da lista local
-  const remotos = idsRemotos.get(m.colecao)
-  if (remotos) {
-    for (const [vk, id] of [...remotos.entries()]) {
-      if (!chavesAtuais.has(vk)) {
-        try {
-          await pb.collection(m.colecao).delete(id)
-        } catch {
-          // já removido em outro lugar
-        }
-        remotos.delete(vk)
-      }
-    }
-  }
+  // Chave simples → kv_sigef
+  await upsertRegistro(c, chave, { ...c.colunas({ chave }), [c.campoJson]: raw })
 }
 
 // ============ Fila de gravação (debounce) ============
@@ -330,6 +433,22 @@ function enfileirar(chave: string) {
 
 async function descarregar(): Promise<void> {
   timer = null
+  if (!indexado) {
+    // Sem leitura do banco não há como saber o que já existe: tenta de novo antes de gravar.
+    try {
+      await hidratar()
+    } catch {
+      // tratado abaixo
+    }
+    if (!indexado) {
+      mudarEstado('offline') // fila preservada: próxima gravação ou abertura tenta de novo
+      return
+    }
+  }
+  await drenar()
+}
+
+async function drenar(): Promise<void> {
   const pendentes = [...fila]
   fila.clear()
   if (pendentes.length === 0) {
@@ -343,50 +462,34 @@ async function descarregar(): Promise<void> {
     mudarEstado('sincronizado')
   } catch (e) {
     console.error('[SIGEF] falha ao sincronizar com o banco:', e)
-    // Devolve à fila: a próxima gravação (ou recarga) tenta de novo
+    // Devolve à fila: a próxima gravação (ou abertura) tenta de novo
     pendentes.forEach((k) => fila.add(k))
     mudarEstado('erro')
   }
 }
 
-// ============ Hidratação: banco → cache, e migração local → banco ============
-
-const KVMAP: MapeamentoColecao = {
-  colecao: 'kv_sigef',
-  campoChave: 'chave',
-  campoJson: 'valorJson',
-  extrairChave: (r) => r?.chave ?? '',
-}
+// ============ Hidratação: banco ⇄ espelho local (reconciliação idempotente) ============
 
 async function buscarTodos(colecao: string): Promise<any[]> {
   return pb.collection(colecao).getFullList({ sort: '-created', batch: 500 } as any)
 }
 
-/** Reconstrói o JSON de lista (usuarios/perfis/empresas) a partir dos registros. */
-function reconstruirLista(m: MapeamentoColecao, registros: any[]): string {
-  const itens: unknown[] = []
-  for (const r of registros) {
-    try {
-      itens.push(JSON.parse(r[m.campoJson]))
-    } catch {
-      // registro corrompido no banco: ignorado
-    }
-  }
-  return JSON.stringify(itens)
-}
-
-let hidratada = false
+let indexado = false
 /** Promessa da hidratação em curso — chamadas concorrentes esperam a mesma. */
 let promessaHidratacao: Promise<void> | null = null
 
 /**
- * Carrega o estado do PocketBase para o cache. Depois:
- * - se o banco está VAZIO e o navegador tem dados → copia tudo para o banco
- *   (migração one-shot do localStorage existente; nada é apagado localmente);
- * - se falhou a rede → mantém o espelho local (o app funciona como antes).
+ * Lê o banco e reconcilia com o espelho local. Roda a cada abertura do app:
+ * - listas (usuarios, perfis, empresas): união por chave natural; o remoto
+ *   prevalece em conflito; itens só locais são enviados ao banco;
+ * - stores e chaves simples: o remoto prevalece quando existe; chaves só locais
+ *   são enviadas;
+ * - tudo que falta no banco ou está com colunas/JSON diferentes é gravado
+ *   (quem já está igual não é regravado nem duplicado).
+ * Se a leitura falhar, mantém o espelho local e tenta de novo na próxima gravação.
  */
 export function hidratar(): Promise<void> {
-  if (hidratada) return Promise.resolve()
+  if (indexado) return Promise.resolve()
   if (!promessaHidratacao) {
     promessaHidratacao = executarHidratacao().finally(() => {
       promessaHidratacao = null
@@ -397,10 +500,8 @@ export function hidratar(): Promise<void> {
 
 async function executarHidratacao(): Promise<void> {
   iniciarMem()
-  if (hidratada) return
-  hidratada = true
 
-  let remotoOk = false
+  let registros: Record<string, any[]>
   try {
     const [empresas, usuarios, perfis, stores, kvs] = await Promise.all([
       buscarTodos('empresas'),
@@ -409,91 +510,67 @@ async function executarHidratacao(): Promise<void> {
       buscarTodos('empresa_stores'),
       buscarTodos('kv_sigef'),
     ])
-
-    const vazios = empresas.length + usuarios.length + perfis.length + stores.length + kvs.length
-    remotoOk = true
-
-    if (vazios === 0) {
-      // Banco vazio: semeia com o que existe neste navegador (migração one-shot)
-      const locais = [...mem.keys()].filter(ehChaveSincronizavel)
-      if (locais.length > 0) {
-        locais.forEach((k) => fila.add(k))
-        await descarregar()
-      }
-      return
+    registros = {
+      empresas,
+      usuarios,
+      perfis,
+      empresa_stores: stores,
+      kv_sigef: kvs,
     }
-
-    // Remoto tem dados: sobrescreve o cache/local com o estado do banco
-    idsRemotos.clear()
-    registrarIds('empresas', empresas, 'localId')
-    registrarIds('usuarios', usuarios, 'login')
-    registrarIds('perfis', perfis, 'nome')
-    registrarIds('kv_sigef', kvs, 'chave')
-
-    aplicarChave(
-      'sigef_empresas_lista',
-      reconstruirLista(
-        {
-          colecao: 'empresas',
-          campoChave: 'localId',
-          campoJson: 'dadosJson',
-          extrairChave: (r) => r?.localId ?? '',
-        },
-        empresas,
-      ),
-    )
-    aplicarChave(
-      'sigef-usuarios',
-      reconstruirLista(
-        {
-          colecao: 'usuarios',
-          campoChave: 'login',
-          campoJson: 'dadosJson',
-          extrairChave: (r) => r?.login ?? '',
-        },
-        usuarios,
-      ),
-    )
-    aplicarChave(
-      'sigef-perfis',
-      reconstruirLista(
-        {
-          colecao: 'perfis',
-          campoChave: 'nome',
-          campoJson: 'dadosJson',
-          extrairChave: (r) => r?.nome ?? '',
-        },
-        perfis,
-      ),
-    )
-    for (const s of stores) {
-      if (!s?.empresaId) continue
-      registrarIds('empresa_stores', [s], 'empresaId')
-      aplicarChave(`${CHAVE_EMPRESA_STORE}${s.empresaId}`, s.dadosJson ?? '')
-    }
-    for (const kv of kvs) {
-      if (!kv?.chave) continue
-      aplicarChave(kv.chave, kv.valorJson ?? '')
-    }
-    mudarEstado('sincronizado')
   } catch (e) {
     console.error('[SIGEF] banco indisponível na hidratação; usando espelho local:', e)
     mudarEstado('offline')
-    hidratada = remotoOk // permite nova tentativa em gravações futuras
-    if (!remotoOk) hidratada = false
+    return
   }
+
+  for (const c of [...LISTAS, EMPRESA_STORES, KV]) {
+    indexarRemotos(c, registros[c.nome] ?? [])
+  }
+
+  // Listas: união local + remoto (remoto prevalece na mesma chave natural).
+  for (const c of LISTAS) {
+    const locais = lerListaLocal(c.chaveLocal!)
+    const porChave = new Map<string, unknown>()
+    const semChave: unknown[] = []
+    for (const item of locais) {
+      const k = c.chaveDe(item)
+      if (!k) semChave.push(item)
+      else if (!porChave.has(k)) porChave.set(k, item)
+    }
+    for (const r of registros[c.nome] ?? []) {
+      const item = itemDoRegistro(c, r)
+      const k = chaveDoRegistro(c, r)
+      if (k) porChave.set(k, item)
+    }
+    const final = [...porChave.values(), ...semChave]
+    if (final.length === 0 && !mem.has(c.chaveLocal!)) continue
+    aplicarChave(c.chaveLocal!, JSON.stringify(final))
+  }
+
+  // Stores e chaves simples: remoto prevalece quando existe.
+  for (const s of registros[EMPRESA_STORES.nome] ?? []) {
+    if (!s?.empresaId) continue
+    aplicarChave(`${CHAVE_EMPRESA_STORE}${s.empresaId}`, s.dadosJson ?? '')
+  }
+  for (const kv of registros[KV.nome] ?? []) {
+    if (!kv?.chave) continue
+    aplicarChave(kv.chave, kv.valorJson ?? '')
+  }
+
+  indexado = true
+
+  // Reconciliação: envia ao banco o que é só local ou está com colunas erradas.
+  // Quem já está igual no banco não é regravado (comparação em escreverChaveNoBanco).
+  const chaves = [...mem.keys()].filter(ehChaveSincronizavel)
+  if (chaves.length === 0) {
+    mudarEstado('sincronizado')
+    return
+  }
+  chaves.forEach((k) => fila.add(k))
+  await drenar()
 }
 
-function registrarIds(colecao: string, registros: any[], campo: string) {
-  if (!idsRemotos.has(colecao)) idsRemotos.set(colecao, new Map())
-  const mapa = idsRemotos.get(colecao)!
-  registros.forEach((r) => {
-    const vk = r?.[campo]
-    if (vk) mapa.set(String(vk), r.id)
-  })
-}
-
-/** Aplica o valor remoto ao cache e ao espelho local (SEM reenfileirar). */
+/** Aplica o valor remoto/mesclado ao cache e ao espelho local (SEM reenfileirar). */
 function aplicarChave(chave: string, valor: string) {
   mem.set(chave, valor)
   try {
