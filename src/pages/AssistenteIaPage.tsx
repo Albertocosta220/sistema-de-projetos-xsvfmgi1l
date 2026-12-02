@@ -1,222 +1,268 @@
-import { useMemo, useState } from 'react'
-import { useSigef } from '@/context/SigefContext'
-import { PageHead, CardS, Pill, brl, num } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { toast } from 'sonner'
-import { TabBar } from '@/components/shell'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { PageHead, Pill } from '@/components/shell'
+import { useAuth } from '@/context/AuthContext'
+import pb from '@/lib/pocketbase/client'
+import { useToast } from '@/hooks/use-toast'
 
 /**
- * Assistente IA — console de perguntas com regras determinísticas
- * sobre os dados locais (sem modelo de linguagem, sem rede).
+ * Chat com o agente nativo da Skip Cloud ("Assistente SIGEF", definido em
+ * migração com o manual completo nas instruções). As mensagens vão para o
+ * endpoint nativo de chat de agentes; nada de mock — a resposta vem do agente.
+ * Histórico por usuário em localStorage (recarregar mantém a conversa).
  */
+
+interface MensagemChat {
+  id: string
+  papel: 'usuario' | 'agente'
+  texto: string
+  quando: string
+  erro?: boolean
+}
+
+const CHAVE_HISTORICO = 'sigef-assistente-chat'
+const AGENTE_ID = 'assistente-sigef'
+
+function novoId(): string {
+  return `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function agora(): string {
+  return new Date().toISOString()
+}
+
+function rotuloHora(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return ''
+  }
+}
+
+const CHAVE_POR_USUARIO = (usuarioId: string) => `${CHAVE_HISTORICO}:${usuarioId}`
+
+function lerHistorico(usuarioId: string): MensagemChat[] {
+  try {
+    const raw = localStorage.getItem(CHAVE_POR_USUARIO(usuarioId))
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (m): m is MensagemChat =>
+        typeof m === 'object' &&
+        m !== null &&
+        typeof (m as MensagemChat).id === 'string' &&
+        typeof (m as MensagemChat).texto === 'string' &&
+        ((m as MensagemChat).papel === 'usuario' || (m as MensagemChat).papel === 'agente'),
+    )
+  } catch {
+    return []
+  }
+}
+
+function salvarHistorico(usuarioId: string, mensagens: MensagemChat[]): void {
+  try {
+    localStorage.setItem(CHAVE_POR_USUARIO(usuarioId), JSON.stringify(mensagens.slice(-200)))
+  } catch {
+    // Cota cheia: o chat segue funcionando em memória, sem persistir.
+  }
+}
+
 export default function AssistenteIaPage() {
-  const { produtos, kardex, documentos, ocorrencias } = useSigef()
+  const { usuarioAtual, sessao } = useAuth()
+  const { toast } = useToast()
 
-  const [aba, setAba] = useState('consulta')
-  const [pergunta, setPergunta] = useState('')
-  const [respostas, setRespostas] = useState<{ id: number; q: string; a: string[] }[]>([])
+  const usuarioId = usuarioAtual?.id ?? sessao?.usuarioId ?? 'anonimo'
+  const nomeUsuario = usuarioAtual?.nome ?? sessao?.nome ?? 'usuário'
 
-  const saldoProduto = (codigo: string) => {
-    const movs = kardex.filter((k) => k.codigoInventario === codigo)
-    return movs.length ? movs[movs.length - 1] : null
-  }
+  const [mensagens, setMensagens] = useState<MensagemChat[]>(() => lerHistorico(usuarioId))
+  const [rascunho, setRascunho] = useState('')
+  const [enviando, setEnviando] = useState(false)
 
-  const responder = (texto: string) => {
-    const q = texto.trim().toLowerCase()
-    if (!q) return
-    const linhas: string[] = []
+  const fimRef = useRef<HTMLDivElement | null>(null)
 
-    const produtoMencionado = produtos.find((p) => {
-      const termos = [p.codigoInventario.toLowerCase(), p.descricao.toLowerCase()]
-      return q.includes(termos[0]) || (termos[1] && q.includes(termos[1]))
-    })
+  // Trocou de usuário (login/logout): recarrega o histórico do usuário corrente.
+  useEffect(() => {
+    setMensagens(lerHistorico(usuarioId))
+  }, [usuarioId])
 
-    if (q.includes('cobre') || produtoMencionado) {
-      const alvo =
-        produtoMencionado ||
-        produtos.find((p) => p.descricao.toLowerCase().includes('cobre')) ||
-        produtos[0]
-      if (alvo) {
-        const ult = saldoProduto(alvo.codigoInventario)
-        linhas.push(
-          `Produto ${alvo.codigoInventario} — ${alvo.descricao}: saldo ${
-            ult ? num(ult.saldoQuantidade) : '0'
-          } ${alvo.unidade}, valor ${brl(ult?.saldoValorTotal ?? 0)} (custo médio ${
-            ult ? brl(ult.custoMedioUnitario) : '—'
-          }).`,
-        )
-      } else {
-        linhas.push('Nenhum produto cadastrado nesta empresa ainda.')
-      }
-    } else if (q.includes('saldo') || q.includes('estoque')) {
-      const totalQtd = produtos.reduce((t, p) => {
-        const ult = saldoProduto(p.codigoInventario)
-        return t + (ult?.saldoQuantidade ?? 0)
-      }, 0)
-      const totalVal = produtos.reduce((t, p) => {
-        const ult = saldoProduto(p.codigoInventario)
-        return t + (ult?.saldoValorTotal ?? 0)
-      }, 0)
-      linhas.push(
-        `Estoque total: ${num(totalQtd)} unidades somadas, valor ${brl(totalVal)} em ${
-          produtos.length
-        } produto(s).`,
-      )
-      const negativos = produtos.filter((p) => {
-        const ult = saldoProduto(p.codigoInventario)
-        return ult && ult.saldoQuantidade < 0
+  // Persiste e rola para a última mensagem.
+  useEffect(() => {
+    salvarHistorico(usuarioId, mensagens)
+    fimRef.current?.scrollIntoView({ block: 'end' })
+  }, [mensagens, usuarioId])
+
+  const podeEnviar = useMemo(() => rascunho.trim().length > 0 && !enviando, [rascunho, enviando])
+
+  const enviar = async () => {
+    const texto = rascunho.trim()
+    if (!texto || enviando) return
+
+    const msgUsuario: MensagemChat = { id: novoId(), papel: 'usuario', texto, quando: agora() }
+    setMensagens((prev) => [...prev, msgUsuario])
+    setRascunho('')
+    setEnviando(true)
+
+    try {
+      const resposta: unknown = await pb.send('/api/skip/agents/chat', {
+        method: 'POST',
+        body: {
+          agentId: AGENTE_ID,
+          message: texto,
+          // O agente é persistente e tem memória própria; enviamos o usuário
+          // para separar memória/limite por pessoa no servidor.
+          user: usuarioId,
+          userName: nomeUsuario,
+        },
       })
-      if (negativos.length) {
-        linhas.push(
-          `Atenção: ${negativos.length} produto(s) com saldo negativo — ${negativos
-            .map((p) => p.codigoInventario)
-            .join(', ')}.`,
-        )
-      }
-    } else if (q.includes('nota') || q.includes('documento') || q.includes('importa')) {
-      const proc = documentos.filter((d) => d.status === 'PROCESSADO').length
-      const pend = documentos.filter((d) => d.status === 'AGUARDANDO_DE_PARA').length
-      const canc = documentos.filter((d) => d.status === 'CANCELADO').length
-      linhas.push(
-        `Documentos: ${documentos.length} no total — ${proc} processados, ${pend} aguardando de-para, ${canc} cancelados.`,
-      )
-      if (pend) linhas.push('Resolva as pendências em Produtos (De-Para) para destravar a fila.')
-    } else if (q.includes('ocorr') || q.includes('auditoria') || q.includes('problema')) {
-      const pendentes = ocorrencias.filter((o) => !o.resolvido)
-      linhas.push(
-        `Auditoria: ${pendentes.length} ocorrência(s) pendente(s) de ${
-          ocorrencias.length
-        } no total.`,
-      )
-      const bloqueantes = pendentes.filter((o) => o.severidade === 'BLOQUEANTE')
-      if (bloqueantes.length)
-        linhas.push(`Bloqueantes: ${bloqueantes.length}. Trate-as antes de gerar o SPED.`)
-    } else {
-      linhas.push(
-        'Não reconheci a pergunta. Tente: "saldo do <código>", "valor total do estoque", "notas pendentes" ou "ocorrências de auditoria".',
-      )
-    }
 
-    setRespostas((prev) => [{ id: Date.now(), q: texto, a: linhas }, ...prev].slice(0, 10))
+      const resp = resposta as { reply?: unknown; answer?: unknown; text?: unknown }
+      const textoResposta =
+        typeof resp.reply === 'string'
+          ? resp.reply
+          : typeof resp.answer === 'string'
+            ? resp.answer
+            : typeof resp.text === 'string'
+              ? resp.text
+              : null
+
+      if (!textoResposta) {
+        throw new Error('Resposta inesperada do assistente (sem texto).')
+      }
+
+      setMensagens((prev) => [
+        ...prev,
+        { id: novoId(), papel: 'agente', texto: textoResposta, quando: agora() },
+      ])
+    } catch (e: unknown) {
+      const detalhe = e instanceof Error ? e.message : String(e)
+      setMensagens((prev) => [
+        ...prev,
+        {
+          id: novoId(),
+          papel: 'agente',
+          texto: `Não consegui responder agora (${detalhe}). Verifique sua conexão e tente reenviar.`,
+          quando: agora(),
+          erro: true,
+        },
+      ])
+      toast({
+        title: 'Falha no assistente',
+        description: detalhe,
+        variant: 'destructive',
+      })
+    } finally {
+      setEnviando(false)
+    }
   }
 
-  const sugestoes = useMemo(
-    () => [
-      'valor total do estoque',
-      produtos[0] ? `saldo do ${produtos[0].codigoInventario}` : 'saldo do SUC-AL-001',
-      'notas aguardando de-para',
-      'ocorrências de auditoria',
-    ],
-    [produtos],
-  )
+  const limpar = () => {
+    setMensagens([])
+    try {
+      localStorage.removeItem(CHAVE_POR_USUARIO(usuarioId))
+    } catch {
+      // ignora: sem persistência, o chat segue em memória
+    }
+  }
 
-  const passos = [
-    'Selecione a empresa no cabeçalho e confira a situação cadastral.',
-    'Cadastre o certificado A1 (somente o nome do arquivo) em Empresas.',
-    'Cadastre os produtos e os vínculos de de-para de dois campos.',
-    'Importe documentos por varredura de pasta ou pelo lote de demonstração.',
-    'Processe a fila e trate as pendências de de-para.',
-    'Confira o Kardex, a auditoria e o inventário.',
-    'Encerre a competência e gere o Bloco K e o SPED TXT.',
-    'Faça backup e teste a restauração mensalmente.',
-  ]
+  const aoTeclar = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      void enviar()
+    }
+  }
 
   return (
-    <div>
+    <div className="sig-page flex h-[calc(100dvh-140px)] flex-col">
       <PageHead
         titulo="Assistente IA"
-        subtitulo="Assistente local baseado em regras, não um modelo de linguagem. Responde com cálculos sobre os dados locais."
+        subtitulo="Assistente SIGEF — pergunte como usar qualquer aba do sistema."
+        acoes={<Pill tone="t-accent">Agente nativo · com memória</Pill>}
       />
 
-      <TabBar
-        ariaLabel="Abas do assistente"
-        ativa={aba}
-        onTrocar={setAba}
-        tabs={[
-          { id: 'consulta', label: 'Consulta' },
-          { id: 'treino', label: 'Treinamento' },
-        ]}
-      />
-
-      {aba === 'consulta' ? (
-        <div className="mt-4 space-y-3">
-          <CardS
-            titulo="Console de perguntas"
-            sub="Exemplos: “quanto tenho de cobre”, “saldo do SUC-AL-001”, “valor total do estoque”."
-          >
-            <form
-              className="flex flex-col sm:flex-row gap-2 sm:items-end"
-              onSubmit={(e) => {
-                e.preventDefault()
-                responder(pergunta)
-                setPergunta('')
-              }}
-            >
-              <div className="field flex-1">
-                <label htmlFor="ia-input">Pergunta</label>
-                <Input
-                  id="ia-input"
-                  className="sig-input"
-                  value={pergunta}
-                  autoComplete="off"
-                  onChange={(e) => setPergunta(e.target.value)}
-                  placeholder="Digite sua pergunta"
-                />
-              </div>
-              <Button type="submit" className="bg-blue-700 hover:bg-blue-800">
-                Perguntar
-              </Button>
-            </form>
-            <div className="flex flex-wrap gap-2 mt-2">
-              {sugestoes.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className="badge-pill t-petroleo cursor-pointer hover:opacity-80"
-                  onClick={() => responder(s)}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </CardS>
-
-          {respostas.length === 0 ? (
-            <CardS>
-              <p className="text-sm text-[var(--sig-muted)]">
-                Nenhuma pergunta ainda — o histórico das últimas 10 respostas aparece aqui.
+      <section
+        aria-label="Conversa com o assistente"
+        className="card-s mt-4 flex min-h-0 flex-1 flex-col p-0"
+      >
+        {/* Lista de mensagens */}
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" role="log" aria-live="polite">
+          {mensagens.length === 0 && (
+            <div className="mx-auto max-w-lg rounded-xl bg-[#EFF6FF] p-4 text-sm text-[#1E3A8A]">
+              <p className="font-semibold text-[#1D4ED8]">Olá! Sou o Assistente SIGEF.</p>
+              <p className="mt-1">
+                Pergunte, por exemplo: "como importo XMLs?", "como corrijo saldo negativo?" ou "o
+                que é a régo A03?". Também explico lançamentos de inventário e ajustes que você
+                gravar.
               </p>
-            </CardS>
-          ) : (
-            respostas.map((r) => (
-              <CardS key={r.id}>
-                <div className="flex items-start gap-2">
-                  <Pill tone="t-accent">Pergunta</Pill>
-                  <p className="text-sm font-medium m-0">{r.q}</p>
-                </div>
-                <ul className="prose-step mt-2">
-                  {r.a.map((linha, i) => (
-                    <li key={i}>{linha}</li>
-                  ))}
-                </ul>
-              </CardS>
-            ))
+            </div>
           )}
+
+          {mensagens.map((m) => (
+            <div
+              key={m.id}
+              className={cnMensagem(m.papel)}
+              aria-label={m.papel === 'usuario' ? 'Sua mensagem' : 'Resposta do assistente'}
+            >
+              <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                {m.texto}
+              </div>
+              <div className="mt-1 text-[10px] opacity-70">
+                {m.papel === 'usuario' ? nomeUsuario : 'Assistente SIGEF'} · {rotuloHora(m.quando)}
+              </div>
+            </div>
+          ))}
+
+          {enviando && (
+            <div className="max-w-[85%] rounded-2xl bg-[#EFF6FF] px-4 py-2 text-sm text-[#1E3A8A]">
+              Assistente SIGEF está escrevendo…
+            </div>
+          )}
+
+          <div ref={fimRef} />
         </div>
-      ) : (
-        <CardS
-          className="mt-4"
-          titulo="Roteiro de 8 passos"
-          sub="Use esta sequência para o primeiro uso do sistema."
+
+        {/* Campo de envio */}
+        <form
+          className="flex items-end gap-2 border-t p-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void enviar()
+          }}
         >
-          <ol className="prose-step">
-            {passos.map((p, i) => (
-              <li key={i}>{p}</li>
-            ))}
-          </ol>
-        </CardS>
-      )}
+          <label htmlFor="msg-assistente" className="sr-only">
+            Sua mensagem para o assistente
+          </label>
+          <textarea
+            id="msg-assistente"
+            value={rascunho}
+            onChange={(e) => setRascunho(e.target.value)}
+            onKeyDown={aoTeclar}
+            rows={2}
+            placeholder="Escreva sua pergunta… (Enter envia, Shift+Enter quebra linha)"
+            className="min-h-[44px] w-full resize-none rounded-lg border border-[var(--sig-border)] bg-white px-3 py-2 text-sm outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/30"
+          />
+          <button
+            type="submit"
+            disabled={!podeEnviar}
+            aria-busy={enviando}
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-[#2563EB] px-4 text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {enviando ? 'Enviando…' : 'Enviar'}
+          </button>
+          <button
+            type="button"
+            onClick={limpar}
+            className="inline-flex h-10 shrink-0 items-center rounded-lg border px-3 text-sm text-[var(--sig-muted)] hover:bg-[#EFF6FF]"
+          >
+            Limpar
+          </button>
+        </form>
+      </section>
     </div>
   )
+}
+
+function cnMensagem(papel: 'usuario' | 'agente'): string {
+  return papel === 'usuario'
+    ? 'ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#2563EB] px-4 py-2 text-white'
+    : 'mr-auto max-w-[85%] rounded-2xl rounded-bl-sm bg-[#EFF6FF] px-4 py-2 text-[#1E293B]'
 }

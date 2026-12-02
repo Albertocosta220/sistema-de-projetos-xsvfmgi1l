@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   BookOpen,
+  BookOpenCheck,
   Bot,
   Boxes,
   Building2,
@@ -67,6 +68,7 @@ const GRUPOS: NavGroup[] = [
   {
     titulo: 'Sistema',
     itens: [
+      { to: '/manual', label: 'Manual', icon: BookOpenCheck },
       { to: '/backup', label: 'Backup', icon: HardDriveDownload },
       { to: '/certificado', label: 'Certificado Digital', icon: FileText },
       { to: '/manuais', label: 'Manuais', icon: BookOpen },

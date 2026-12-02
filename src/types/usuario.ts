@@ -62,6 +62,7 @@ export const TELAS: {
   { key: 'tela-auditoria', rota: '/auditoria', label: 'Auditoria', grupo: 'Fiscal' },
   { key: 'tela-reforma', rota: '/reforma', label: 'Reforma Tributária', grupo: 'Fiscal' },
   { key: 'tela-assistente', rota: '/assistente', label: 'Assistente IA', grupo: 'Fiscal' },
+  { key: 'tela-manual', rota: '/manual', label: 'Manual', grupo: 'Sistema' },
   { key: 'tela-backup', rota: '/backup', label: 'Backup', grupo: 'Sistema' },
   { key: 'tela-certificado', rota: '/certificado', label: 'Certificado Digital', grupo: 'Sistema' },
   { key: 'tela-manuais', rota: '/manuais', label: 'Manuais', grupo: 'Sistema' },

@@ -26,6 +26,7 @@ import AssistenteIaPage from '@/pages/AssistenteIaPage'
 import BackupPage from '@/pages/BackupPage'
 import CertificadoPage from '@/pages/CertificadoPage'
 import ManuaisPage from '@/pages/ManuaisPage'
+import ManualPage from '@/pages/ManualPage'
 import VerificacaoLupoPage from '@/pages/VerificacaoLupoPage'
 import ConfiguracoesPage from '@/pages/ConfiguracoesPage'
 import UsuariosPage from '@/pages/UsuariosPage'
@@ -105,6 +106,7 @@ const ROTAS: { path: string; element: ReactNode }[] = [
   { path: '/backup', element: <BackupPage /> },
   { path: '/certificado', element: <CertificadoPage /> },
   { path: '/manuais', element: <ManuaisPage /> },
+  { path: '/manual', element: <ManualPage /> },
   { path: '/verificacao', element: <VerificacaoLupoPage /> },
   { path: '/configuracoes', element: <ConfiguracoesPage /> },
   { path: '/usuarios', element: <UsuariosPage /> },
