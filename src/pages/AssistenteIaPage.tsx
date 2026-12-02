@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PageHead, Pill } from '@/components/shell'
 import { useAuth } from '@/context/AuthContext'
-import pb from '@/lib/pocketbase/client'
-import { useToast } from '@/hooks/use-toast'
+import { toast } from '@/hooks/use-toast'
+import { AGENTE_SLUG, enviarMensagemAssistente } from '@/lib/assistenteChat'
 
 /**
  * Chat com o agente nativo da Skip Cloud ("Assistente SIGEF", definido em
- * migração com o manual completo nas instruções). As mensagens vão para o
- * endpoint nativo de chat de agentes; nada de mock — a resposta vem do agente.
- * Histórico por usuário em localStorage (recarregar mantém a conversa).
+ * migração com o manual completo nas instruções). A conversa é persistida no
+ * servidor (conversa do agente) e o espelho local por usuário em localStorage
+ * (recarregar mantém a conversa). Erros aparecem como bolha no chat — nunca
+ * tela branca.
  */
 
 interface MensagemChat {
@@ -20,7 +21,6 @@ interface MensagemChat {
 }
 
 const CHAVE_HISTORICO = 'sigef-assistente-chat'
-const AGENTE_ID = 'assistente-sigef'
 
 function novoId(): string {
   return `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -69,7 +69,6 @@ function salvarHistorico(usuarioId: string, mensagens: MensagemChat[]): void {
 
 export default function AssistenteIaPage() {
   const { usuarioAtual, sessao } = useAuth()
-  const { toast } = useToast()
 
   const usuarioId = usuarioAtual?.id ?? sessao?.usuarioId ?? 'anonimo'
   const nomeUsuario = usuarioAtual?.nome ?? sessao?.nome ?? 'usuário'
@@ -77,12 +76,14 @@ export default function AssistenteIaPage() {
   const [mensagens, setMensagens] = useState<MensagemChat[]>(() => lerHistorico(usuarioId))
   const [rascunho, setRascunho] = useState('')
   const [enviando, setEnviando] = useState(false)
+  const conversationIdRef = useRef<string | null>(null)
 
   const fimRef = useRef<HTMLDivElement | null>(null)
 
   // Trocou de usuário (login/logout): recarrega o histórico do usuário corrente.
   useEffect(() => {
     setMensagens(lerHistorico(usuarioId))
+    conversationIdRef.current = null
   }, [usuarioId])
 
   // Persiste e rola para a última mensagem.
@@ -102,45 +103,48 @@ export default function AssistenteIaPage() {
     setRascunho('')
     setEnviando(true)
 
+    // Bolha provisória do assistente, atualizada com o stream.
+    const idProvisorio = novoId()
+    setMensagens((prev) => [
+      ...prev,
+      { id: idProvisorio, papel: 'agente', texto: '', quando: agora() },
+    ])
+
     try {
-      const resposta: unknown = await pb.send('/api/skip/agents/chat', {
-        method: 'POST',
-        body: {
-          agentId: AGENTE_ID,
-          message: texto,
-          // O agente é persistente e tem memória própria; enviamos o usuário
-          // para separar memória/limite por pessoa no servidor.
-          user: usuarioId,
-          userName: nomeUsuario,
+      const resultado = await enviarMensagemAssistente({
+        texto,
+        conversationId: conversationIdRef.current,
+        onParcial: (acumulado) => {
+          setMensagens((prev) =>
+            prev.map((m) => (m.id === idProvisorio ? { ...m, texto: acumulado } : m)),
+          )
         },
       })
 
-      const resp = resposta as { reply?: unknown; answer?: unknown; text?: unknown }
-      const textoResposta =
-        typeof resp.reply === 'string'
-          ? resp.reply
-          : typeof resp.answer === 'string'
-            ? resp.answer
-            : typeof resp.text === 'string'
-              ? resp.text
-              : null
+      conversationIdRef.current = resultado.conversationId
 
-      if (!textoResposta) {
-        throw new Error('Resposta inesperada do assistente (sem texto).')
-      }
-
-      setMensagens((prev) => [
-        ...prev,
-        { id: novoId(), papel: 'agente', texto: textoResposta, quando: agora() },
-      ])
+      const textoFinal = resultado.texto.trim()
+      setMensagens((prev) =>
+        prev.map((m) =>
+          m.id === idProvisorio
+            ? {
+                ...m,
+                id: novoId(),
+                texto: textoFinal || '(o assistente não retornou texto — tente reenviar)',
+              }
+            : m,
+        ),
+      )
     } catch (e: unknown) {
       const detalhe = e instanceof Error ? e.message : String(e)
+      const amigavel = `Não consegui responder agora. ${detalhe || 'Verifique sua conexão e tente reenviar.'}`
+      setMensagens((prev) => prev.filter((m) => m.id !== idProvisorio))
       setMensagens((prev) => [
         ...prev,
         {
           id: novoId(),
           papel: 'agente',
-          texto: `Não consegui responder agora (${detalhe}). Verifique sua conexão e tente reenviar.`,
+          texto: amigavel,
           quando: agora(),
           erro: true,
         },
@@ -157,6 +161,7 @@ export default function AssistenteIaPage() {
 
   const limpar = () => {
     setMensagens([])
+    conversationIdRef.current = null
     try {
       localStorage.removeItem(CHAVE_POR_USUARIO(usuarioId))
     } catch {
@@ -176,7 +181,7 @@ export default function AssistenteIaPage() {
       <PageHead
         titulo="Assistente IA"
         subtitulo="Assistente SIGEF — pergunte como usar qualquer aba do sistema."
-        acoes={<Pill tone="t-accent">Agente nativo · com memória</Pill>}
+        acoes={<Pill tone="t-accent">{AGENTE_SLUG}</Pill>}
       />
 
       <section
@@ -190,7 +195,7 @@ export default function AssistenteIaPage() {
               <p className="font-semibold text-[#1D4ED8]">Olá! Sou o Assistente SIGEF.</p>
               <p className="mt-1">
                 Pergunte, por exemplo: "como importo XMLs?", "como corrijo saldo negativo?" ou "o
-                que é a régo A03?". Também explico lançamentos de inventário e ajustes que você
+                que é a régua A03?". Também explico lançamentos de inventário e ajustes que você
                 gravar.
               </p>
             </div>
