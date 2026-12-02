@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { ClientResponseError } from 'pocketbase'
 import { toast } from '@/hooks/use-toast'
 
 /**
@@ -12,10 +13,12 @@ import { toast } from '@/hooks/use-toast'
  *   2. a reconciliação roda a CADA boot e é idempotente: só grava o que falta
  *      no banco ou está com colunas/JSON diferentes (comparação antes de gravar).
  *      Não há flag "migrado": uma migração que falhou é refeita sozinha;
- *   3. 400 "Failed to create record" por violação do índice único é reconciliação
- *      normal: PATCH no registro existente (buscado pela chave natural) e, só se
- *      ele sumiu, uma nova tentativa de criação. Uma chave que falha não impede
- *      as demais de subir.
+ *   3. 400 "Failed to create record" na criação é reconciliação normal em TODOS
+ *      os casos — unicidade (chave já existe) ou validação rejeitada no POST:
+ *      busca pela chave natural e PATCH no registro existente; se ele sumiu,
+ *      uma nova tentativa de criação. Falha de PATCH/recriação loga o body de
+ *      erro do PocketBase (status + campo) no console. Uma chave que falha não
+ *      impede as demais de subir.
  *   4. nada local é apagado: dados locais sem registro remoto são enviados.
  *
  * Sem rede, o app segue funcionando pelo espelho local e reenvia na próxima
@@ -117,7 +120,7 @@ export function removerChave(chave: string): void {
         // id remoto desconhecido: busca o registro antes de apagar
         const encontrados = await pb
           .collection(colecao.nome)
-          .getFullList({ filter: `${campo} = "${valor.replace(/"/g, '\\"')}"` } as any)
+          .getFullList({ filter: `${campo} = "${escaparFiltro(valor)}"` } as any)
         for (const r of encontrados) {
           await pb.collection(colecao.nome).delete(r.id)
         }
@@ -279,6 +282,9 @@ function colecaoDaChave(chave: string): Colecao {
   return chave.startsWith(CHAVE_EMPRESA_STORE) ? EMPRESA_STORES : KV
 }
 
+// Escapa aspas duplas para uso em filtro do PocketBase.
+const escaparFiltro = (v: string) => v.replace(/"/g, '\\"')
+
 // ============ Índice dos registros remotos (id + assinatura do conteúdo) ============
 
 interface RegistroRemoto {
@@ -324,9 +330,6 @@ function indexarRemotos(c: Colecao, registros: any[]) {
   remotos.set(c.nome, mapa)
 }
 
-/** Escapa aspas duplas para uso em filtro do PocketBase. */
-const escaparFiltro = (v: string) => v.replace(/"/g, '\\"')
-
 /** Busca o registro existente pela chave natural (índice único da coleção). */
 async function buscarPorChave(c: Colecao, chave: string): Promise<any | null> {
   try {
@@ -339,13 +342,28 @@ async function buscarPorChave(c: Colecao, chave: string): Promise<any | null> {
   }
 }
 
-function ehErroUnicidade(e: any): boolean {
-  // 400 "Failed to create record" com violação de índice único (chave já existe).
-  const msg = String(e?.response?.message ?? e?.message ?? '')
-  return e?.status === 400 && /failed to create record|unique/i.test(msg)
+/** Log de diagnóstico com o body de erro do PocketBase (não só o status). */
+function logarErroPB(acao: string, c: Colecao, chave: string, e: unknown) {
+  const detalhe =
+    e instanceof ClientResponseError
+      ? JSON.stringify({
+          status: e.status,
+          message: e.response?.message,
+          data: e.response?.data,
+        })
+      : String(e)
+  console.error(`[SIGEF] ${acao} falhou em ${c.nome} [${chave}]:`, detalhe)
 }
 
-/** Cria ou atualiza o registro SOMENTE se o conteúdo for diferente do que está no banco. */
+/**
+ * Cria ou atualiza o registro SOMENTE se o conteúdo for diferente do que está no banco.
+ *
+ * O fallback de PATCH cobre TODOS os 400 de criação — não só os de unicidade:
+ * um 400 pode ser "chave já existe" OU uma validação rejeitada no POST
+ * (campo required, limite de tamanho) que o PATCH no registro já existente
+ * resolve. Em qualquer 400: busca pela chave natural e PATCH; se o PATCH
+ * também falhar, o erro exato vai ao console para diagnóstico.
+ */
 async function upsertRegistro(c: Colecao, chave: string, dados: Record<string, unknown>) {
   const assinatura = JSON.stringify(dados)
   const mapa = mapaDe(c)
@@ -357,7 +375,10 @@ async function upsertRegistro(c: Colecao, chave: string, dados: Record<string, u
       mapa.set(chave, { id: atual.id, assinatura })
       return
     } catch (e: any) {
-      if (e?.status !== 404) throw e
+      if (e?.status !== 404) {
+        logarErroPB('PATCH', c, chave, e)
+        throw e
+      }
       mapa.delete(chave) // apagado fora do app: recria abaixo
     }
   }
@@ -365,18 +386,30 @@ async function upsertRegistro(c: Colecao, chave: string, dados: Record<string, u
     const criado = await pb.collection(c.nome).create(dados)
     mapa.set(chave, { id: criado.id, assinatura })
   } catch (e: any) {
-    if (!ehErroUnicidade(e)) throw e
-    // A chave já existe no banco (outra sessão/hidratação anterior criou o
-    // registro): reconciliação normal — PATCH no existente, nunca erro fatal.
-    const existente = await buscarPorChave(c, chave)
-    if (!existente?.id) {
-      // Sumiu entre o 400 e a busca: tenta criar uma única vez de novo.
+    if (e?.status !== 400) throw e
+    // 400 na criação: a chave pode já existir (unicidade) ou o POST pode ter
+    // sido rejeitado por validação que o PATCH resolve. Reconcilia: busca pela
+    // chave natural e PATCH no existente — nunca erro fatal.
+    try {
+      const existente = await buscarPorChave(c, chave)
+      if (existente?.id) {
+        await pb.collection(c.nome).update(existente.id, dados)
+        mapa.set(chave, { id: existente.id, assinatura })
+        return
+      }
+    } catch (e2: any) {
+      logarErroPB('fallback PATCH após 400 no POST', c, chave, e2)
+      throw e2
+    }
+    // Sumiu entre o 400 e a busca (ou nunca existiu e a validação rejeitou o
+    // POST): uma única nova tentativa de criação.
+    try {
       const recriado = await pb.collection(c.nome).create(dados)
       mapa.set(chave, { id: recriado.id, assinatura })
-      return
+    } catch (e2: any) {
+      logarErroPB('recriação após 400', c, chave, e2)
+      throw e2
     }
-    await pb.collection(c.nome).update(existente.id, dados)
-    mapa.set(chave, { id: existente.id, assinatura })
   }
 }
 
