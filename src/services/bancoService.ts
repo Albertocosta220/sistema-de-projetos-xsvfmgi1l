@@ -558,10 +558,26 @@ let indexado = false
 /** Promessa da hidratação em curso — chamadas concorrentes esperam a mesma. */
 let promessaHidratacao: Promise<void> | null = null
 
+/** Empresa derivada de uma store (empresa_stores.dadosJson.empresa): usado para
+ * reconstruir a lista de empresas quando a coleção `empresas` está vazia. */
+function empresaDaStore(dadosJson: string): any | null {
+  try {
+    const loja = JSON.parse(String(dadosJson ?? ''))
+    const emp = loja?.empresa
+    if (emp && typeof emp === 'object' && typeof emp.id === 'string' && emp.id) return emp
+  } catch {
+    // store corrompida: não contribui com empresa
+  }
+  return null
+}
+
 /**
  * Lê o banco e reconcilia com o espelho local. Roda a cada abertura do app:
  * - listas (usuarios, perfis, empresas): união por chave natural; o remoto
  *   prevalece em conflito; itens só locais são enviados ao banco;
+ * - empresas: as stores de empresa_stores cujo id não está na coleção `empresas`
+ *   contribuem com a empresa embutida (dadosJson.empresa) — a lista do Painel é
+ *   reconstruída mesmo quando a subida antiga só gravou a store;
  * - stores e chaves simples: o remoto prevalece quando existe; chaves só locais
  *   são enviadas;
  * - tudo que falta no banco ou está com colunas/JSON diferentes é gravado
@@ -607,6 +623,19 @@ async function executarHidratacao(): Promise<void> {
     indexarRemotos(c, registros[c.nome] ?? [])
   }
 
+  // Empresas derivadas das stores: quando a coleção `empresas` não tem o id
+  // (subida que só gravou empresa_stores), a store contribui com a empresa
+  // embutida. A coleção tem prioridade quando o id já existe nela.
+  const idsEmpresasNoBanco = new Set(
+    (registros[EMPRESAS.nome] ?? []).map((r) => chaveDoRegistro(EMPRESAS, r)).filter(Boolean),
+  )
+  const empresasDerivadas: any[] = []
+  for (const s of registros[EMPRESA_STORES.nome] ?? []) {
+    if (!s?.empresaId || idsEmpresasNoBanco.has(s.empresaId)) continue
+    const emp = empresaDaStore(s.dadosJson)
+    if (emp) empresasDerivadas.push(emp)
+  }
+
   // Listas: união local + remoto (remoto prevalece na mesma chave natural).
   for (const c of LISTAS) {
     const locais = lerListaLocal(c.chaveLocal!)
@@ -625,6 +654,17 @@ async function executarHidratacao(): Promise<void> {
     const final = [...porChave.values(), ...semChave]
     if (final.length === 0 && !mem.has(c.chaveLocal!)) continue
     aplicarChave(c.chaveLocal!, JSON.stringify(final))
+  }
+  // Empresas derivadas das stores: entram na lista local sem apagar nem
+  // duplicar (id é a chave natural); local prevalece no mesmo id.
+  if (empresasDerivadas.length > 0) {
+    const locais = lerListaLocal(EMPRESAS.chaveLocal!)
+    const porId = new Map<string, any>()
+    for (const e of locais)
+      if (e && typeof e === 'object' && typeof (e as any).id === 'string')
+        porId.set((e as any).id, e)
+    for (const e of empresasDerivadas) if (!porId.has(e.id)) porId.set(e.id, e)
+    aplicarChave(EMPRESAS.chaveLocal!, JSON.stringify([...porId.values()]))
   }
 
   // Stores e chaves simples: remoto prevalece quando existe.

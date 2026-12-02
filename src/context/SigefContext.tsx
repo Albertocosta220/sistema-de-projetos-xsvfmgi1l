@@ -61,6 +61,7 @@ import {
   novaRegraDesqualificacao,
 } from '@/services/desqualificacaoService'
 import { certificadoAtivo, formatarCnpj, CertificadoA1 } from '@/services/certificadoService'
+import { hidratar } from '@/services/bancoService'
 import { toast } from 'sonner'
 
 interface SigefContextType {
@@ -250,6 +251,30 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [historicoBackups, setHistoricoBackups] =
     useState<BackupHistorico[]>(carregarHistoricoBackups)
+
+  // Reidratação tardia: a hidratação do banco pode terminar DEPOIS da montagem
+  // (teto de 4s no boot). Quando concluir, recarrega a lista de empresas do
+  // espelho — a empresa gravada no banco (empresa_stores/coleção empresas) que
+  // não estava no navegador aparece no Painel sem pedir cadastro de novo e
+  // sem recarregar a página. Banco indisponível: mantém o estado local.
+  useEffect(() => {
+    let ativo = true
+    void hidratar()
+      .then(() => {
+        if (!ativo) return
+        const lista = carregarEmpresasCadastradas()
+        setEmpresas(lista)
+        // Empresa ativa volta a apontar para uma empresa existente após a
+        // hidratação (id local-only pode estar vazio em navegador novo).
+        setEmpresaAtivaId((prev) => prev || lista[0]?.id || '')
+      })
+      .catch((e) => {
+        console.warn('[SIGEF] reidratação tardia das empresas ignorada:', e)
+      })
+    return () => {
+      ativo = false
+    }
+  }, [])
 
   // Regras CFOP: entidade própria (fora do de-para de produtos). localStorage
   // corrompido nunca derruba o boot: o valor vira [] e o app segue abrindo.
