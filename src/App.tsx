@@ -173,14 +173,6 @@ function RotasPorSessao() {
               ever to be used as the child of <Routes> element". */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-        {/* Coringa: qualquer caminho não registrado leva à raiz ("/"), que
-            resolve os dois estados — sem sessão, o RotaProtegida manda ao
-            /login; com sessão, abre o Painel. Nunca existe tela
-            "página não encontrada": o sintoma que o usuário caía no coringa
-            (currentRoute: "*" → NotFound) é eliminado na origem. A query
-            string (?v=...) da URL original não chega ao Navigate, mas "/"
-            ignora query em qualquer caso. */}
-        <Route path="*" element={<Navigate to="/" replace />} />
         {/* Botão flutuante do Assistente SIGEF: dentro do bloco autenticado
             (RotasPorSessao), fora do Layout — visível em TODAS as telas
             logadas, nunca no /login (que sai antes deste bloco). O gate usa
