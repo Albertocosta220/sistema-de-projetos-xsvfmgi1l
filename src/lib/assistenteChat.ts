@@ -20,21 +20,23 @@ export interface ErroChat {
 /** Envia uma mensagem ao assistente e devolve o texto completo da resposta. */
 export async function enviarMensagemAssistente(opts: {
   texto: string
+  usuarioId: string
   conversationId?: string | null
   signal?: AbortSignal
   onParcial?: (acumulado: string) => void
 }): Promise<{ texto: string; conversationId: string }> {
   const controller = opts.signal ? undefined : new AbortController()
 
+  // A sessão do app é local (coleção 'usuarios'), não uma conta de auth do
+  // PocketBase: o id do usuário logado vai no corpo e o hook confere se ele
+  // está ativo. Não há token de registro a enviar.
   const res = await fetch(`${pb.baseURL}${ROTA_CHAT}`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: pb.authStore.token,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       message: opts.texto,
       conversation_id: opts.conversationId ?? null,
+      usuario_id: opts.usuarioId,
     }),
     signal: opts.signal ?? controller?.signal,
   })

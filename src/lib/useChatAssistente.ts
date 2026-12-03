@@ -46,6 +46,10 @@ export function useChatAssistente() {
   const enviar = async (texto: string) => {
     const pergunta = texto.trim()
     if (!pergunta || enviando) return
+    if (!sessao?.usuarioId) {
+      toast.error('Faça login para usar o assistente')
+      return
+    }
 
     const msgUsuario: MensagemChat = {
       id: novoId(),
@@ -66,6 +70,7 @@ export function useChatAssistente() {
     try {
       const resultado = await enviarMensagemAssistente({
         texto: pergunta,
+        usuarioId: sessao.usuarioId,
         conversationId: conversationIdRef.current,
         onParcial: (acumulado) => {
           setMensagens((prev) =>
