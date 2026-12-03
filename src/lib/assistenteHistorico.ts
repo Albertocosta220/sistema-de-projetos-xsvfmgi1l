@@ -1,10 +1,17 @@
-import type { MensagemChat } from '@/components/ChatAssistente'
-
 /**
  * Histórico do Assistente SIGEF, persistido por usuário no localStorage
  * (chave sigef-assistente-chat:<usuarioId>). Compartilhado pela tela
  * /assistente e pelo painel flutuante — mesma conversa nos dois lugares.
  */
+
+/** Uma mensagem do chat do assistente (tipo fonte do projeto — sem ciclos). */
+export interface MensagemChat {
+  id: string
+  papel: 'usuario' | 'agente'
+  texto: string
+  quando: string
+  erro?: boolean
+}
 
 export const CHAVE_HISTORICO = 'sigef-assistente-chat'
 
