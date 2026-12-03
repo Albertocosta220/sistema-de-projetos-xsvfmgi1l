@@ -162,6 +162,16 @@ function RotasPorSessao() {
           {/* /login é tratado ANTES deste bloco (RotasPorSessao) — uma rota
               Navigate para "/" aqui virava redirect em loop: logado, /login
               voltava ao Painel; sem sessão, o guard devolvia ao /login. */}
+          {/* Coringa: qualquer caminho não registrado leva à raiz ("/"), que
+              resolve os dois estados — sem sessão, o RotaProtegida manda ao
+              /login; com sessão, abre o Painel. Nunca existe tela
+              "página não encontrada": o sintoma que o usuário caía no coringa
+              (currentRoute: "*" → NotFound) é eliminado na origem. A query
+              string (?v=...) da URL original não chega ao Navigate, mas "/"
+              ignora query em qualquer caso. PRECISA ficar DENTRO de <Routes>:
+              um <Route> fora dele derruba a árvore com "A <Route> is only
+              ever to be used as the child of <Routes> element". */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         {/* Coringa: qualquer caminho não registrado leva à raiz ("/"), que
             resolve os dois estados — sem sessão, o RotaProtegida manda ao
