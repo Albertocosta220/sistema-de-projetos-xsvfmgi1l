@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { MES_TODOS, SeletorMes, mesesDisponiveis, mesDaData } from '@/components/SeletorMes'
 import { useSigef } from '@/context/SigefContext'
 import { useAuth } from '@/context/AuthContext'
 import { AlertOctagon, Download, FileSpreadsheet, Filter, RotateCcw, Wand2 } from 'lucide-react'
@@ -42,17 +43,45 @@ const ROTULO_TIPO: Record<string, string> = {
 }
 
 export default function KardexPage() {
-  const { produtos, kardex, cancelarNFe, reprocessarNotas } = useSigef()
+  const { produtos, kardex, cancelarNFe, reprocessarNotas, recalcularKardex } = useSigef()
   const { temPermissao } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+
+  // Seletor de mês (pedido do usuário): filtra o extrato pelo mês; "TODOS"
+  // mostra o histórico inteiro. Atualizar mês/ano reaproveita o motor
+  // cronológico do Kardex (recalcularKardex do contexto).
+  const [mesFiltro, setMesFiltro] = useState<string>(MES_TODOS)
+  const [atualizando, setAtualizando] = useState(false)
+
+  const executarAtualizacao = (alcance: 'mes' | 'ano') => {
+    setAtualizando(true)
+    try {
+      recalcularKardex()
+      toast.success(
+        alcance === 'mes'
+          ? `Kardex recalculado — lançamentos de ${mesFiltro} atualizados.`
+          : `Kardex recalculado — ano ${mesFiltro.slice(0, 4)} inteiro atualizado.`,
+      )
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[SIGEF] atualização do kardex falhou:', e)
+      toast.error('Falha ao recalcular o Kardex. Veja o console para detalhes.')
+    } finally {
+      setAtualizando(false)
+    }
+  }
+
+  const movsDoMes = kardex.filter(
+    (m) => mesFiltro === MES_TODOS || mesDaData(m.dataMovimento) === mesFiltro,
+  )
 
   // Filtro por produto
   const [produtoSelecionado, setProdutoSelecionado] = useState<string>(
     produtos[0]?.codigoInventario || 'TODOS',
   )
 
-  const movsFiltrados = kardex.filter((m) => {
+  const movsFiltrados = movsDoMes.filter((m) => {
     if (produtoSelecionado === 'TODOS') return true
     return m.codigoInventario === produtoSelecionado
   })
@@ -236,6 +265,14 @@ export default function KardexPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <SeletorMes
+            valor={mesFiltro}
+            onValor={setMesFiltro}
+            opcoes={mesesDisponiveis(kardex.map((k) => k.dataMovimento || ''))}
+            onAtualizarMes={() => executarAtualizacao('mes')}
+            onAtualizarAno={() => executarAtualizacao('ano')}
+            ocupado={atualizando}
+          />
           <Button
             variant="outline"
             size="sm"

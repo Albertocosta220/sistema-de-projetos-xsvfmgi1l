@@ -175,6 +175,10 @@ interface SigefContextType {
   exportarBackupJson: () => void
   importarBackupJson: (arquivoConteudo: string) => boolean
   restaurarBackupHistorico: (versao: string) => void
+
+  /** Recalcula TODO o Kardex da empresa ativa (motor cronológico CMP) — usado
+   * pelos botões "Atualizar mês/ano" das telas (Painel, Kardex, Inventário). */
+  recalcularKardex: () => void
 }
 
 const SigefContext = createContext<SigefContextType | null>(null)
@@ -1615,6 +1619,7 @@ export const SigefProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         exportarBackupJson,
         importarBackupJson,
         restaurarBackupHistorico,
+        recalcularKardex: () => recalcularKardex(store.produtos, store.documentos, store.dePara),
       }}
     >
       {children}

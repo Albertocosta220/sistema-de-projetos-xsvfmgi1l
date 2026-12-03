@@ -53,6 +53,7 @@ export default function InventarioPage() {
     produtos,
     gerarContagemCompetencia,
     fecharCompetencia,
+    recalcularKardex,
   } = useSigef()
   const { temPermissao, usuarioAtual } = useAuth()
   const podeAprovar = temPermissao('acao-aprovar-ajuste')
@@ -66,6 +67,25 @@ export default function InventarioPage() {
   const [responsavel, setResponsavel] = useState(usuarioAtual?.nome ?? '')
   const [itensContagem, setItensContagem] = useState<ItemContagemInventario[]>([])
   const [modalConfirmarFechamento, setModalConfirmarFechamento] = useState(false)
+  const [atualizando, setAtualizando] = useState(false)
+
+  const executarAtualizacao = (alcance: 'mes' | 'ano') => {
+    setAtualizando(true)
+    try {
+      recalcularKardex()
+      toast.success(
+        alcance === 'mes'
+          ? `Estoque recalculado — lançamentos de ${competenciaSelecionada} atualizados.`
+          : `Estoque recalculado — ano ${competenciaSelecionada.slice(0, 4)} inteiro.`,
+      )
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[SIGEF] atualização do inventário falhou:', e)
+      toast.error('Falha ao recalcular o estoque. Veja o console para detalhes.')
+    } finally {
+      setAtualizando(false)
+    }
+  }
 
   // Verifica se a competência já está fechada
   const fechamentoExistente = fechamentos.find((f) => f.competencia === competenciaSelecionada)
@@ -115,6 +135,17 @@ export default function InventarioPage() {
   // Relatório do Inventário do Mês: derivado do Kardex real da competência
   // (entradas, saídas, ajustes de duas pontas e saldo final por produto).
   const relatorioMes = montarRelatorioInventarioMes(competenciaSelecionada, produtos, kardex)
+  // Saldo anterior: fechamento do mês anterior (saldo final da competência -1).
+  const competenciaAnterior = (() => {
+    const [ano, mes] = competenciaSelecionada.split('-').map(Number)
+    if (!ano || !mes) return competenciaSelecionada
+    const d = new Date(Date.UTC(ano, mes - 2, 1))
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+  })()
+  const relatorioAnterior = montarRelatorioInventarioMes(competenciaAnterior, produtos, kardex)
+  const saldoAnteriorPorCodigo = new Map(
+    relatorioAnterior.linhas.map((l) => [l.codigoInventario, l]),
+  )
   const saídasBloqueadas = kardex.filter((k) => k.bloqueadoSaldoNegativo).length
   const isInapta = empresaAtiva.bloquearFechamento || empresaAtiva.situacaoCadastral !== 'ATIVA'
 
@@ -191,6 +222,28 @@ export default function InventarioPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-xs"
+            disabled={atualizando}
+            onClick={() => executarAtualizacao('mes')}
+            title="Recalcula o Kardex e o estoque de todos os produtos no mês selecionado"
+          >
+            <RefreshCw className={`size-3.5 mr-1.5 ${atualizando ? 'animate-spin' : ''}`} />
+            Atualizar mês
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-xs"
+            disabled={atualizando}
+            onClick={() => executarAtualizacao('ano')}
+            title="Recalcula o Kardex e o estoque do ano inteiro da competência"
+          >
+            <RefreshCw className={`size-3.5 mr-1.5 ${atualizando ? 'animate-spin' : ''}`} />
+            Atualizar ano
+          </Button>
           {!isCompetenciaFechada ? (
             <Button
               onClick={() => setModalConfirmarFechamento(true)}
@@ -362,9 +415,9 @@ export default function InventarioPage() {
                       <Td className="font-mono font-bold text-blue-800 whitespace-nowrap">
                         {it.codigoInventario}
                       </Td>
-                      <Td title={it.descricao} className="font-medium">
+                      <Td className="font-medium">
                         <div className="flex items-center gap-1.5">
-                          <span className="truncate max-w-[200px]">{it.descricao}</span>
+                          <span title={it.descricao}>{it.descricao}</span>
                           {revisar && (
                             <Badge
                               variant="outline"
@@ -479,7 +532,8 @@ export default function InventarioPage() {
           </CardTitle>
           <CardDescription className="text-xs">
             Entradas, saídas, ajustes (duas pontas) e saldo final por produto, a custo médio, a
-            partir do Kardex da competência.
+            partir do Kardex da competência. "Saldo anterior" é o fechamento de{' '}
+            {competenciaAnterior}.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -490,6 +544,7 @@ export default function InventarioPage() {
                   <Th>Código</Th>
                   <Th>Descrição</Th>
                   <Th>Unid.</Th>
+                  <Th className="text-right">Saldo Anterior ({competenciaAnterior})</Th>
                   <Th className="text-right">Saldo Inicial</Th>
                   <Th className="text-right">Entradas</Th>
                   <Th className="text-right">Saídas</Th>
@@ -508,10 +563,20 @@ export default function InventarioPage() {
                     <Td className="font-mono font-bold text-blue-800 whitespace-nowrap">
                       {l.codigoInventario}
                     </Td>
-                    <Td title={l.descricao}>
-                      <span className="truncate max-w-[220px] block">{l.descricao}</span>
+                    <Td>
+                      <span title={l.descricao} className="block whitespace-normal">
+                        {l.descricao}
+                      </span>
                     </Td>
                     <Td className="font-bold whitespace-nowrap">{l.unidade}</Td>
+                    <TdNum className="text-slate-600">
+                      {(() => {
+                        const ant = saldoAnteriorPorCodigo.get(l.codigoInventario)
+                        return ant
+                          ? `${fmtQtd(ant.saldoFinalQuantidade)} / ${brl(ant.saldoFinalValor)}`
+                          : '—'
+                      })()}
+                    </TdNum>
                     <TdNum>{fmtQtd(l.quantidadeInicial)}</TdNum>
                     <TdNum className="text-emerald-700">{fmtQtd(l.quantidadeEntradas)}</TdNum>
                     <TdNum className="text-rose-700">{fmtQtd(l.quantidadeSaidas)}</TdNum>
@@ -530,7 +595,7 @@ export default function InventarioPage() {
                 ))}
                 {relatorioMes.linhas.length === 0 && (
                   <tr>
-                    <td colSpan={10} className="py-4 text-center text-xs text-slate-500">
+                    <td colSpan={11} className="py-4 text-center text-xs text-slate-500">
                       Nenhum produto cadastrado na empresa ativa.
                     </td>
                   </tr>
@@ -538,9 +603,13 @@ export default function InventarioPage() {
               </tbody>
               <tfoot>
                 <TrTotais titulo="Totais" colSpan={4}>
+                  <td aria-hidden="true" />
+                  <td aria-hidden="true" />
+                  <td aria-hidden="true" />
                   <TdTotal valor={relatorioMes.totais.valorEntradas} fmt={brl} />
                   <TdTotal valor={relatorioMes.totais.valorSaidas} fmt={brl} />
                   <TdTotal valor={relatorioMes.totais.valorAjustes} fmt={brl} />
+                  <TdTotal valor={relatorioMes.totais.saldoFinalQuantidade} fmt={fmtQtd} />
                   <td aria-hidden="true" />
                   <TdTotal valor={relatorioMes.totais.saldoFinalValor} fmt={brl} />
                 </TrTotais>

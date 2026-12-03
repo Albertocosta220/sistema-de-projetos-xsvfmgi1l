@@ -1,5 +1,6 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { toast } from '@/hooks/use-toast'
 import { useSigef } from '@/context/SigefContext'
 import { calcularTotaisDashboard } from '@/services/totaisDashboardService'
 import {
@@ -21,6 +22,8 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { PainelIndicadoresFiscais } from '@/components/PainelIndicadoresFiscais'
 import { SeletorCompetencia } from '@/components/SeletorCompetencia'
+import { MES_TODOS, SeletorMes, mesesDisponiveis, mesDaData } from '@/components/SeletorMes'
+import { RefreshCw } from 'lucide-react'
 import { OnboardingPrimeiraEmpresa } from '@/components/OnboardingPrimeiraEmpresa'
 import { brl, num } from '@/components/shell'
 import { saldoAtualProduto } from '@/services/ajusteInventarioService'
@@ -59,8 +62,40 @@ function KpiTotal({
 }
 
 export default function PainelPage() {
-  const { empresaAtiva, produtos, documentos, kardex, ocorrencias, fechamentos, periodoAtivo } =
-    useSigef()
+  const {
+    empresaAtiva,
+    produtos,
+    documentos,
+    kardex,
+    ocorrencias,
+    fechamentos,
+    periodoAtivo,
+    recalcularKardex,
+  } = useSigef()
+  const [mesFiltro, setMesFiltro] = useState<string>(MES_TODOS)
+  const [atualizando, setAtualizando] = useState(false)
+
+  // Competência ativa = mês do seletor (ou a última usada) — o Painel mostra
+  // apenas os dados desse mês, pedido do usuário.
+  const competenciaPainel = mesFiltro === MES_TODOS ? periodoAtivo.competencia : mesFiltro
+
+  const executarAtualizacao = (alcance: 'mes' | 'ano') => {
+    setAtualizando(true)
+    try {
+      recalcularKardex()
+      toast.success(
+        alcance === 'mes'
+          ? `Kardex recalculado — informações do mês ${competenciaPainel} atualizadas.`
+          : `Kardex recalculado — ano ${competenciaPainel.slice(0, 4)} inteiro atualizado.`,
+      )
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[SIGEF] atualização do kardex falhou:', e)
+      toast.error('Falha ao recalcular o Kardex. Veja o console para detalhes.')
+    } finally {
+      setAtualizando(false)
+    }
+  }
 
   // Produção sem empresa cadastrada: onboarding da primeira empresa
   if (!empresaAtiva.id) {
@@ -80,12 +115,24 @@ export default function PainelPage() {
     )
   }
 
-  // Dashboard de totais — derivado dos dados reais da empresa ativa
-  // (isolamento multiempresa: o contexto só expõe a store da empresa ativa).
-  const totais = calcularTotaisDashboard({ produtos, documentos, kardex, ocorrencias })
+  // Dashboard de totais — derivado dos dados reais da empresa ativa, FILTRADOS
+  // pela competência ativa (documentos por dataEmissao, kardex por dataMovimento).
+  const competencia = competenciaPainel
+  const documentosMes = documentos.filter((d) => mesDaData(d.dataEmissao || '') === competencia)
+  const kardexMes = kardex.filter((k) => mesDaData(k.dataMovimento || '') === competencia)
+  const ocorrenciasMes = ocorrencias.filter(
+    (o) => mesDaData((o as { data?: string }).data || '') === competencia,
+  )
+  const totais = calcularTotaisDashboard({
+    produtos,
+    documentos: documentosMes,
+    kardex: kardexMes,
+    ocorrencias: ocorrenciasMes,
+  })
   const { documentos: docs, movimentacao, alertas } = totais
 
-  const ultimoFechamento = fechamentos[fechamentos.length - 1]
+  const ultimoFechamento =
+    fechamentos.find((f) => f.competencia === competencia) || fechamentos[fechamentos.length - 1]
 
   // Alertas de estoque baixo: produtos com mínimo definido (>= 0) cujo saldo
   // atual no Kardex (entradas − saídas, via saldoAtualProduto) ficou abaixo
@@ -141,6 +188,18 @@ export default function PainelPage() {
         </div>
 
         <SeletorCompetencia />
+
+        <SeletorMes
+          valor={mesFiltro}
+          onValor={setMesFiltro}
+          opcoes={mesesDisponiveis([
+            ...documentos.map((d) => d.dataEmissao || ''),
+            ...kardex.map((k) => k.dataMovimento || ''),
+          ])}
+          onAtualizarMes={() => executarAtualizacao('mes')}
+          onAtualizarAno={() => executarAtualizacao('ano')}
+          ocupado={atualizando}
+        />
 
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild size="sm" className="bg-blue-700 hover:bg-blue-800">
@@ -355,7 +414,9 @@ export default function PainelPage() {
                     </TableHeader>
                     <TableBody>
                       {produtos.map((p) => {
-                        const movs = kardex.filter((k) => k.codigoInventario === p.codigoInventario)
+                        const movs = kardexMes.filter(
+                          (k) => k.codigoInventario === p.codigoInventario,
+                        )
                         const ultimo = movs[movs.length - 1]
                         const qtd = ultimo ? ultimo.saldoQuantidade : 0
                         const custo = ultimo ? ultimo.custoMedioUnitario : 0
@@ -379,11 +440,11 @@ export default function PainelPage() {
                         )
                       })}
                     </TableBody>
-                    <TrTotais colSpan={3} titulo="Total do estoque">
+                    <TrTotais colSpan={3} titulo={`Total do estoque em ${competencia}`}>
                       <TdTotal
                         fmt={brl}
                         valor={produtos.reduce((s, p) => {
-                          const movs = kardex.filter(
+                          const movs = kardexMes.filter(
                             (k) => k.codigoInventario === p.codigoInventario,
                           )
                           const ultimo = movs[movs.length - 1]
@@ -408,15 +469,15 @@ export default function PainelPage() {
               </div>
             </CardHeader>
             <CardContent>
-              {kardex.length === 0 ? (
+              {kardexMes.length === 0 ? (
                 <TrVazio
                   colSpan={4}
-                  mensagem="Nenhuma movimentação registrada no Kardex."
+                  mensagem={`Nenhuma movimentação registrada no Kardex em ${competencia}.`}
                   acao="Importe uma NF-e em Importar para alimentar o Kardex."
                 />
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {kardex
+                  {kardexMes
                     .slice(-5)
                     .reverse()
                     .map((m) => {

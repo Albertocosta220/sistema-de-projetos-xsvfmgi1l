@@ -52,6 +52,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { toast } from 'sonner'
+import { MES_TODOS, SeletorMes, mesesDisponiveis, mesDaData } from '@/components/SeletorMes'
 import { DocumentoFiscal } from '@/types/sigef'
 import { itemNaoVinculado } from '@/services/desqualificacaoService'
 import { useAuth } from '@/context/AuthContext'
@@ -73,6 +74,7 @@ export default function ImportarPage() {
     naoVincularNota,
     requalificarNota,
     regrasDesqualificacao,
+    recalcularKardex,
   } = useSigef()
   const { temPermissao, usuarioAtual } = useAuth()
   const podeProcessar = temPermissao('acao-processar-notas')
@@ -85,6 +87,11 @@ export default function ImportarPage() {
   const [textoXmlColado, setTextoXmlColado] = useState('')
   const [busca, setBusca] = useState('')
   const [filtroStatus, setFiltroStatus] = useState<string>('TODOS')
+  // Seletor de mês (pedido do usuário): mostra apenas arquivos/notas do mês
+  // selecionado; "TODOS" mantém a fila completa. "Atualizar mês" reprocessa
+  // a fila cronológica (motor do Kardex) e devolve os totais do mês.
+  const [mesFiltro, setMesFiltro] = useState<string>(MES_TODOS)
+  const [atualizando, setAtualizando] = useState(false)
 
   // Modais
   const [docSelecionado, setDocSelecionado] = useState<DocumentoFiscal | null>(null)
@@ -231,6 +238,7 @@ export default function ImportarPage() {
   // tratado. Por segurança, qualquer resquício de status legado é omitido.
   const docsFiltrados = documentos
     .filter((d) => d.status !== 'DUPLICIDADE')
+    .filter((d) => mesFiltro === MES_TODOS || mesDaData(d.dataEmissao || '') === mesFiltro)
     .filter((d) => {
       const matchesBusca =
         d.numero.toLowerCase().includes(busca.toLowerCase()) ||
@@ -300,6 +308,38 @@ export default function ImportarPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <SeletorMes
+            valor={mesFiltro}
+            onValor={setMesFiltro}
+            opcoes={mesesDisponiveis(documentos.map((d) => d.dataEmissao || ''))}
+            onAtualizarMes={() => {
+              setAtualizando(true)
+              try {
+                recalcularKardex()
+                toast.success(`Fila e Kardex atualizados — documentos de ${mesFiltro}.`)
+              } catch (e) {
+                // eslint-disable-next-line no-console
+                console.error('[SIGEF] atualização do mês falhou:', e)
+                toast.error('Falha ao atualizar o mês. Veja o console para detalhes.')
+              } finally {
+                setAtualizando(false)
+              }
+            }}
+            onAtualizarAno={() => {
+              setAtualizando(true)
+              try {
+                recalcularKardex()
+                toast.success(`Fila e Kardex atualizados — ano ${mesFiltro.slice(0, 4)} inteiro.`)
+              } catch (e) {
+                // eslint-disable-next-line no-console
+                console.error('[SIGEF] atualização do ano falhou:', e)
+                toast.error('Falha ao atualizar o ano. Veja o console para detalhes.')
+              } finally {
+                setAtualizando(false)
+              }
+            }}
+            ocupado={atualizando}
+          />
           <Button
             variant="outline"
             size="sm"
