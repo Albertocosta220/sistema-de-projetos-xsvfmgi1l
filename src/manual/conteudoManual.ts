@@ -1,6 +1,7 @@
 import type { SecaoManual } from './tipos'
 import { SECOES_OPERACIONAIS } from './secoesOperacionais'
 import { SECOES_FISCAL_SISTEMA } from './secoesFiscalSistema'
+import { SECOES_LEIAUTES } from './secoesLeiautes'
 import { manualParaMarkdown, normalizarParaBusca, textoDaSecao } from './tipos'
 
 export type { SecaoManual, GrupoManual } from './tipos'
@@ -10,7 +11,11 @@ export type { SecaoManual, GrupoManual } from './tipos'
  * para o Assistente IA. Editar as seções nos arquivos irmãos é a única forma
  * de atualizar o manual (não é preciso tocar na tela nem no agente).
  */
-export const CONTEUDO_MANUAL: SecaoManual[] = [...SECOES_OPERACIONAIS, ...SECOES_FISCAL_SISTEMA]
+export const CONTEUDO_MANUAL: SecaoManual[] = [
+  ...SECOES_OPERACIONAIS,
+  ...SECOES_FISCAL_SISTEMA,
+  ...SECOES_LEIAUTES,
+]
 
 /** Manual inteiro em Markdown (contexto do agente nativo). */
 export const MANUAL_MARKDOWN = manualParaMarkdown(CONTEUDO_MANUAL)

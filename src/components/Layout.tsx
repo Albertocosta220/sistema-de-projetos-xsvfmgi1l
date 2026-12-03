@@ -12,6 +12,7 @@ import {
   ClipboardList,
   FileSpreadsheet,
   FileText,
+  Newspaper,
   Globe,
   Gavel,
   HardDriveDownload,
@@ -63,6 +64,7 @@ const GRUPOS: NavGroup[] = [
       { to: '/auditoria', label: 'Auditoria', icon: ShieldCheck },
       { to: '/reforma', label: 'Reforma Tributária', icon: FileText },
       { to: '/assistente', label: 'Assistente IA', icon: Bot },
+      { to: '/novidades', label: 'Novidades', icon: Newspaper },
     ],
   },
   {
