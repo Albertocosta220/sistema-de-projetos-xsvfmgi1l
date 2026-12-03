@@ -1,14 +1,6 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, Filter, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Badge } from '@/components/ui/badge'
 import {
   Table,
   TableBody,
@@ -19,207 +11,204 @@ import {
 } from '@/components/ui/table'
 import {
   analisarArquivoSped,
-  LAYOUT_C100,
-  LAYOUT_C170,
-  LAYOUT_C190,
-  LAYOUT_C990,
-  LAYOUT_H005,
-  LAYOUT_H010,
-  LAYOUT_K200,
-  LAYOUT_REGISTRO,
+  resumoDoRegistro,
+  type CampoVisualizado,
+  type RegistroSped,
 } from '@/services/spedLeiaute'
 
-interface Props {
+/**
+ * Visualizador registro a registro do arquivo SPED gerado:
+ * - Clique numa linha (C100, C170 e demais blocos) abre o detalhe do registro,
+ *   com cada campo em coluna própria conforme o leiaute EFD (nome do campo,
+ *   posição, conteúdo).
+ * - Linha azul: o COD_ITEM do registro está cadastrado no catálogo
+ *   (de-para/código de inventário existente) — `codigosCatalogo`.
+ * - Filtro por descrição do produto no cabeçalho (sem acento).
+ */
+export function VisualizadorSped({
+  arquivoSpedTxt,
+  codigosCatalogo,
+}: {
   arquivoSpedTxt: string
   codigosCatalogo: Set<string>
-}
-
-/**
- * Visualizador registro a registro do arquivo SPED TXT gerado: lista clicável
- * de linhas, e o detalhe campo a campo conforme o leiaute EFD (nome do campo,
- * posição inicial/final, valor da linha). Filtro por descrição do produto no
- * cabeçalho; linha em azul quando o COD_ITEM está no catálogo de produtos.
- */
-export function VisualizadorSped({ arquivoSpedTxt, codigosCatalogo }: Props) {
-  const [filtroDescricao, setFiltroDescricao] = useState('')
-  const [selecionado, setSelecionado] = useState<number | null>(null)
-
+}) {
   const registros = useMemo(() => analisarArquivoSped(arquivoSpedTxt), [arquivoSpedTxt])
+  const [selecionado, setSelecionado] = useState<RegistroSped | null>(null)
+  const [busca, setBusca] = useState('')
+
+  const buscaNorm = normalizar(busca)
 
   const filtrados = useMemo(() => {
-    const termo = filtroDescricao.trim().toLowerCase()
-    if (!termo) return registros
-    return registros.filter(
-      (r) =>
-        r.descricaoProduto.toLowerCase().includes(termo) ||
-        r.registro.toLowerCase().includes(termo) ||
-        r.codItem.toLowerCase().includes(termo),
+    if (!buscaNorm) return registros
+    return registros.filter((reg) =>
+      normalizar(reg.campos.map((c) => c.valor).join(' ')).includes(buscaNorm),
     )
-  }, [registros, filtroDescricao])
+  }, [registros, buscaNorm])
 
-  const atual = selecionado !== null ? registros[selecionado] : undefined
-  const layout =
-    atual?.registro === 'C100'
-      ? LAYOUT_C100
-      : atual?.registro === 'C170'
-        ? LAYOUT_C170
-        : atual?.registro === 'C190'
-          ? LAYOUT_C190
-          : atual?.registro === 'H005'
-            ? LAYOUT_H005
-            : atual?.registro === 'H010'
-              ? LAYOUT_H010
-              : atual?.registro === 'K200'
-                ? LAYOUT_K200
-                : atual?.registro === 'C990'
-                  ? LAYOUT_C990
-                  : LAYOUT_REGISTRO
+  const codigosCatalogoNorm = useMemo(
+    () => new Set(Array.from(codigosCatalogo).map((c) => c.trim().toUpperCase())),
+    [codigosCatalogo],
+  )
+
+  /** Registro é do catálogo quando seu COD_ITEM está cadastrado (C170/K200/H010/0200). */
+  const noCatalogo = (reg: RegistroSped): boolean => {
+    const campoItem = reg.campos.find((c) => c.cod === 'COD_ITEM')
+    if (!campoItem) return false
+    return codigosCatalogoNorm.has(campoItem.valor.trim().toUpperCase())
+  }
+
+  const conteudoCampo = (c: CampoVisualizado): string => (c.valor === '' ? '—' : c.valor)
+
+  const posicaoCampo = (c: CampoVisualizado): string =>
+    c.ini > 0 && c.fim >= c.ini ? `${c.ini}–${c.fim}` : '—'
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[220px]">
-          <Filter className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-slate-400" />
-          <Input
-            value={filtroDescricao}
-            onChange={(e) => setFiltroDescricao(e.target.value)}
-            placeholder="Filtrar pela descrição do produto, código ou registro…"
-            className="pl-8 h-8 text-xs"
-            aria-label="Filtrar registros pela descrição do produto"
-          />
-          {filtroDescricao && (
-            <button
-              type="button"
-              onClick={() => setFiltroDescricao('')}
-              aria-label="Limpar filtro de descrição"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-        </div>
-        <span className="text-[11px] text-slate-500" role="status">
-          {filtrados.length} de {registros.length} registros
+    <div>
+      {/* Filtro por descrição do produto no cabeçalho */}
+      <div className="flex flex-wrap items-center gap-3 mb-3">
+        <label htmlFor="filtro-desc-sped" className="text-xs font-medium text-slate-700">
+          Filtrar por descrição do produto:
+        </label>
+        <Input
+          id="filtro-desc-sped"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="Ex.: parafuso"
+          className="max-w-xs h-8 text-xs"
+          type="search"
+        />
+        <span className="text-xs text-slate-500" role="status">
+          {filtrados.length} registro(s) de {registros.length}
         </span>
       </div>
 
-      <div className="overflow-auto max-h-[440px] rounded-lg border border-slate-200">
+      <div className="rounded-lg border border-slate-200 overflow-auto max-h-[520px]">
         <Table>
-          <TableHeader className="sticky top-0 z-10 bg-slate-50">
+          <TableHeader className="sticky top-0 bg-slate-100 z-10">
             <TableRow className="text-xs">
-              <TableHead className="w-[36px]">#</TableHead>
-              <TableHead className="w-[90px]">Registro</TableHead>
-              <TableHead>Conteúdo resumido</TableHead>
+              <TableHead className="w-[110px]">Registro</TableHead>
+              <TableHead className="w-[90px]">Linha</TableHead>
+              <TableHead>Campos principais</TableHead>
+              <TableHead className="w-[60px] text-right">Abrir</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtrados.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={3} className="text-center text-xs text-slate-500 py-6">
-                  Nenhum registro corresponde ao filtro informado.
-                </TableCell>
-              </TableRow>
-            )}
-            {filtrados.map((r) => {
-              const idxGlobal = registros.indexOf(r)
-              const azulCatalogo = r.registro === 'C170' && codigosCatalogo.has(r.codItem)
+            {filtrados.map((reg, i) => {
+              const catalogo = noCatalogo(reg)
               return (
                 <TableRow
-                  key={idxGlobal}
-                  data-registro={r.registro}
-                  className={
-                    azulCatalogo
-                      ? 'bg-[#EFF6FF] text-xs cursor-pointer hover:bg-blue-100'
-                      : r.registro === 'C170' && r.codItem
-                        ? 'text-xs cursor-pointer hover:bg-slate-50'
-                        : 'text-xs cursor-pointer hover:bg-slate-50'
-                  }
-                  onClick={() => setSelecionado(idxGlobal)}
+                  key={`${reg.registro}-${reg.numeroLinha}-${i}`}
+                  className={`text-xs cursor-pointer ${
+                    catalogo ? 'bg-blue-50 hover:bg-blue-100' : 'hover:bg-slate-50'
+                  }`}
+                  onClick={() => setSelecionado(reg)}
                 >
-                  <TableCell className="font-mono text-[10px] text-slate-400">
-                    {idxGlobal + 1}
+                  <TableCell className="font-mono font-bold text-blue-800 whitespace-nowrap">
+                    |{reg.registro}|
                   </TableCell>
-                  <TableCell>
-                    <span className="font-mono font-bold text-blue-800">|{r.registro}|</span>
+                  <TableCell className="font-mono text-slate-500 tabular-nums">
+                    {reg.numeroLinha}
                   </TableCell>
-                  <TableCell className="font-mono text-[11px] truncate max-w-[520px]">
-                    {r.linha.length > 120 ? r.linha.slice(0, 120) + '…' : r.linha}
+                  <TableCell className="max-w-[420px] truncate">{resumoDoRegistro(reg)}</TableCell>
+                  <TableCell className="text-right">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelecionado(reg)
+                      }}
+                      className="text-blue-700 underline underline-offset-2 text-xs"
+                      aria-label={`Abrir detalhe do registro ${reg.registro} na linha ${reg.numeroLinha}`}
+                    >
+                      Detalhar
+                    </button>
                   </TableCell>
                 </TableRow>
               )
             })}
+            {filtrados.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={4} className="text-center text-xs text-slate-500">
+                  Nenhum registro corresponde ao filtro &quot;{busca}&quot;.
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </div>
 
-      <Dialog open={selecionado !== null} onOpenChange={(open) => !open && setSelecionado(null)}>
-        <DialogContent className="max-w-3xl max-h-[85dvh] overflow-hidden flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-sm">
-              <span className="font-mono font-bold text-blue-800">|{atual?.registro}|</span>
-              <span className="text-slate-500 text-xs">
-                Linha {selecionado !== null ? selecionado + 1 : '—'} do arquivo ·{' '}
-                {atual?.campos.length ?? 0} campos
+      {/* Painel de detalhe: cada campo em coluna própria conforme o leiaute EFD */}
+      {selecionado && (
+        <div
+          className="mt-4 rounded-lg border border-slate-200 bg-white p-4"
+          role="region"
+          aria-label={`Detalhe do registro ${selecionado.registro} na linha ${selecionado.numeroLinha}`}
+        >
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-bold flex items-center gap-2">
+              <Badge className="bg-blue-800 text-white text-xs font-mono">
+                |{selecionado.registro}|
+              </Badge>
+              <span>
+                Registro {selecionado.registro} — linha {selecionado.numeroLinha} — campos do
+                leiaute EFD
               </span>
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Detalhe campo a campo conforme o leiaute EFD-ICMS/IPI (Guia Prático): posição
-              inicial/final, conteúdo da linha.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="overflow-auto -mx-1 px-1">
+            </h3>
+            <button
+              type="button"
+              onClick={() => setSelecionado(null)}
+              className="text-xs text-slate-500 underline underline-offset-2"
+              aria-label="Fechar detalhe do registro"
+            >
+              Fechar
+            </button>
+          </div>
+          <div className="overflow-x-auto">
             <Table>
-              <TableHeader className="sticky top-0 bg-white">
+              <TableHeader>
                 <TableRow className="text-xs">
-                  <TableHead className="w-[46px]">#</TableHead>
-                  <TableHead className="w-[110px]">Campo</TableHead>
-                  <TableHead>Descrição (leiaute)</TableHead>
-                  <TableHead className="w-[80px] text-right">Início</TableHead>
-                  <TableHead className="w-[80px] text-right">Fim</TableHead>
-                  <TableHead>Valor da linha</TableHead>
+                  <TableHead className="w-[90px]">Posição</TableHead>
+                  <TableHead className="w-[150px]">Campo</TableHead>
+                  <TableHead>Descrição</TableHead>
+                  <TableHead>Conteúdo</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {atual?.campos.map((c, i) => {
-                  const def = layout[i] as { nome?: string; desc?: string } | undefined
-                  return (
-                    <TableRow key={i} className={i === 0 ? 'bg-slate-50 text-xs' : 'text-xs'}>
-                      <TableCell className="font-mono text-[10px] text-slate-400">
-                        {i + 1}
-                      </TableCell>
-                      <TableCell className="font-mono font-bold text-slate-700">
-                        {def?.nome ?? c.chave}
-                      </TableCell>
-                      <TableCell className="text-[11px] text-slate-500">
-                        {def?.desc ?? '—'}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-[11px]">{c.posIni}</TableCell>
-                      <TableCell className="text-right font-mono text-[11px]">{c.posFim}</TableCell>
-                      <TableCell
-                        className="font-mono text-[11px] break-all max-w-[260px]"
-                        title={c.valor}
-                      >
-                        {c.valor || <span className="text-slate-300">(vazio)</span>}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
+                {selecionado.campos.map((c, i) => (
+                  <TableRow
+                    key={`${c.cod}-${i}`}
+                    className={
+                      c.cod === 'COD_ITEM' && codigosCatalogoNorm.has(c.valor.trim().toUpperCase())
+                        ? 'bg-blue-50 text-xs'
+                        : 'text-xs'
+                    }
+                  >
+                    <TableCell className="font-mono text-slate-500 whitespace-nowrap">
+                      {posicaoCampo(c)}
+                    </TableCell>
+                    <TableCell className="font-mono font-bold text-blue-800 whitespace-nowrap">
+                      {c.cod}
+                    </TableCell>
+                    <TableCell className="text-xs text-slate-600">{c.nome}</TableCell>
+                    <TableCell className="font-mono break-all">{conteudoCampo(c)}</TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
           </div>
-          <div className="pt-2 flex justify-end border-t border-slate-100">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setSelecionado(null)}
-              className="text-xs"
-            >
-              <ChevronRight className="size-3.5 mr-1" />
-              Fechar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
     </div>
   )
 }
+
+/** Minúsculas e sem acento — filtro tolerante como no resto do sistema. */
+function normalizar(texto: string): string {
+  return texto
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+}
+
+// reexportado para tipagem externa sem custo
+export type { RegistroSped }

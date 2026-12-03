@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useSigef } from '@/context/SigefContext'
 import { PageHead, CardS, KpiB, Pill, brl, num } from '@/components/shell'
 import { SeletorCompetencia } from '@/components/SeletorCompetencia'
@@ -30,24 +30,40 @@ export default function BlocoKPage() {
     [kardex, competencia],
   )
 
+  // Escopo dos saldos K200: "mes" mostra apenas o saldo na data de
+  // encerramento do MÊS selecionado (último movimento dentro da competência);
+  // "ano" agrega o ANO inteiro da competência (último movimento até dezembro).
+  // O histórico completo nunca vira saldo — pedido do usuário.
+  const [escopo, setEscopo] = useState<'mes' | 'ano'>('mes')
+  const anoCompetencia = competencia.slice(0, 4)
+  const movimentosEscopo = useMemo(() => {
+    if (escopo === 'mes') return movimentosCompetencia
+    return kardex.filter((k) => (k.dataMovimento || '').slice(0, 4) === anoCompetencia)
+  }, [escopo, movimentosCompetencia, kardex, anoCompetencia])
+
   const totalEntradas = movimentosCompetencia.reduce((s, m) => s + (m.valorTotalEntrada || 0), 0)
   const totalSaidas = movimentosCompetencia.reduce((s, m) => s + (m.valorTotalSaida || 0), 0)
   const saldoH = fechamento?.valorTotalEstoque ?? 0
   const saldoK = produtos.reduce((t, p) => {
-    const movs = kardex.filter((k) => k.codigoInventario === p.codigoInventario)
+    const movs = movimentosEscopo.filter((k) => k.codigoInventario === p.codigoInventario)
     const ult = movs[movs.length - 1]
     return t + (ult?.saldoValorTotal ?? 0)
   }, 0)
   const divergencia = saldoK - saldoH
   // Totais da tabela K200 (mesmo universo listado: produtos cadastrados)
   const totalQtdK = produtos.reduce((t, p) => {
-    const movs = kardex.filter((k) => k.codigoInventario === p.codigoInventario)
+    const movs = movimentosEscopo.filter((k) => k.codigoInventario === p.codigoInventario)
     return t + (movs[movs.length - 1]?.saldoQuantidade ?? 0)
   }, 0)
   const totalQtdH = produtos.reduce((t, p) => {
     const itemH = fechamento?.itensInventario.find((i) => i.codigoInventario === p.codigoInventario)
     return t + (itemH?.quantidadeContada ?? 0)
   }, 0)
+  const prefixoData = escopo === 'mes' ? 7 : 4
+  const ultimoDataEscopo = movimentosEscopo.reduce<string>((max, m) => {
+    const d = (m.dataMovimento || '').slice(0, prefixoData)
+    return d > max ? d : max
+  }, '')
 
   return (
     <div>
@@ -101,8 +117,44 @@ export default function BlocoKPage() {
       </CardS>
 
       <CardS
-        titulo="K200 — estoque escriturado (por item)"
-        sub="Saldo final por código de inventário, comparado com a contagem do Bloco H quando houver."
+        titulo={
+          escopo === 'mes'
+            ? `K200 — estoque escriturado no mês ${competencia}`
+            : `K200 — estoque escriturado no ano ${anoCompetencia}`
+        }
+        sub={
+          escopo === 'mes'
+            ? 'Saldo na data de encerramento do MÊS selecionado — o histórico anterior não entra.'
+            : `Saldo agregado do ano inteiro ${anoCompetencia} — último movimento até dezembro.`
+        }
+        acoes={
+          <div className="flex items-center gap-1" role="group" aria-label="Escopo dos saldos">
+            <button
+              type="button"
+              onClick={() => setEscopo('mes')}
+              aria-pressed={escopo === 'mes'}
+              className={`text-xs px-3 py-1 rounded-full border focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
+                escopo === 'mes'
+                  ? 'bg-[var(--sig-pill,#EFF6FF)] text-[var(--accent,#2563EB)] border-[var(--accent,#2563EB)]'
+                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              Mês
+            </button>
+            <button
+              type="button"
+              onClick={() => setEscopo('ano')}
+              aria-pressed={escopo === 'ano'}
+              className={`text-xs px-3 py-1 rounded-full border focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
+                escopo === 'ano'
+                  ? 'bg-[var(--sig-pill,#EFF6FF)] text-[var(--accent,#2563EB)] border-[var(--accent,#2563EB)]'
+                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              Ano
+            </button>
+          </div>
+        }
       >
         <div className="overflow-x-auto">
           <table>
@@ -125,7 +177,9 @@ export default function BlocoKPage() {
             </thead>
             <tbody>
               {produtos.map((p) => {
-                const movs = kardex.filter((k) => k.codigoInventario === p.codigoInventario)
+                const movs = movimentosEscopo.filter(
+                  (k) => k.codigoInventario === p.codigoInventario,
+                )
                 const ult = movs[movs.length - 1]
                 const itemH = fechamento?.itensInventario.find(
                   (i) => i.codigoInventario === p.codigoInventario,

@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { toast } from '@/hooks/use-toast'
+import { toast } from 'sonner'
 import { useSigef } from '@/context/SigefContext'
 import { calcularTotaisDashboard } from '@/services/totaisDashboardService'
 import {

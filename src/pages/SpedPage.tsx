@@ -24,18 +24,45 @@ import {
 import { gerarSpedTxt } from '@/services/spedGenerator'
 import { montarBlocoC } from '@/services/spedBlocoC'
 import { SeletorCompetencia } from '@/components/SeletorCompetencia'
+import { VisualizadorSped } from '@/components/VisualizadorSped'
+import { RefreshCw } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { toast } from 'sonner'
 
 export default function SpedPage() {
   // A competência é a ATIVA da empresa (fonte única no SigefContext): trocá-la
   // aqui muda o período de todas as outras abas ao mesmo tempo.
-  const { empresaAtiva, produtos, kardex, fechamentos, documentos, competenciaAtiva } = useSigef()
+  const {
+    empresaAtiva,
+    produtos,
+    kardex,
+    fechamentos,
+    documentos,
+    competenciaAtiva,
+    recalcularKardex,
+  } = useSigef()
   const { temPermissao } = useAuth()
   // Gerar/fechar SPED exige a ação "Fechar competência" (encerramento fiscal)
   const podeFiscal = temPermissao('acao-fechar-competencia')
 
   const competencia = competenciaAtiva
+
+  // Estado do botão "Atualizar mês" (força novo cálculo do Kardex antes de
+  // regerar o arquivo) — pedido do usuário para o SPED TXT.
+  const [atualizando, setAtualizando] = useState(false)
+  const atualizarMes = () => {
+    setAtualizando(true)
+    try {
+      recalcularKardex()
+      toast.success(`SPED regenerado com os lançamentos de ${competencia} atualizados.`)
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[SIGEF] atualização do mês no SPED falhou:', e)
+      toast.error('Falha ao atualizar o mês. Veja o console para detalhes.')
+    } finally {
+      setAtualizando(false)
+    }
+  }
 
   const fechamentoAtual = fechamentos.find((f) => f.competencia === competencia)
 
@@ -114,6 +141,13 @@ export default function SpedPage() {
   const totalQtdH010 = itensH010.reduce((s, it) => s + it.quantidade, 0)
   const totalValorH010 = itensH010.reduce((s, it) => s + it.valorTotal, 0)
 
+  // Códigos de inventário cadastrados (catálogo/de-para): linha azul no
+  // visualizador — pedido do usuário.
+  const codigosCatalogo = useMemo(
+    () => new Set(produtos.map((p) => p.codigoInventario)),
+    [produtos],
+  )
+
   // Totais dos itens C170 (mesmo universo listado na prévia do Bloco C)
   const itensC170 = blocoC.registros.flatMap((reg) => reg.itens)
   const totalQtdC170 = itensC170.reduce((s, it) => s + it.qtd, 0)
@@ -137,6 +171,16 @@ export default function SpedPage() {
         <div className="flex items-center gap-2">
           {podeFiscal && (
             <>
+              <Button
+                onClick={atualizarMes}
+                disabled={atualizando}
+                size="sm"
+                className="text-xs flex items-center gap-1.5"
+              >
+                <RefreshCw className={`size-3.5 ${atualizando ? 'animate-spin' : ''}`} />
+                <span>Atualizar mês</span>
+              </Button>
+
               <Button
                 onClick={copiarTxtParaClipboard}
                 variant="outline"
@@ -565,18 +609,19 @@ export default function SpedPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: Visualizador de TXT Puro */}
+        {/* TAB 2: Visualizador registro a registro */}
         <TabsContent value="txt-completo">
           <Card className="border-slate-200">
             <CardHeader className="pb-2 flex flex-row items-center justify-between">
               <div>
                 <CardTitle className="text-sm font-bold flex items-center gap-2">
                   <FileText className="size-4 text-slate-700" />
-                  Arquivo EFD-ICMS/IPI Gerado em Leiaute Oficial Guia Prático
+                  Visualizador campo a campo — competência {competencia}
                 </CardTitle>
                 <CardDescription className="text-xs">
-                  Separador por barras (|), codificação Windows-1252 / UTF-8 compatível com o
-                  Validador PVA RFB
+                  Clique numa linha (C100, C170 e demais registros) para ver cada campo em coluna
+                  própria conforme o leiaute EFD (nome do campo, posição, conteúdo). Linha azul =
+                  produto cadastrado no catálogo. Filtro por descrição do produto no cabeçalho.
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2">
@@ -606,9 +651,7 @@ export default function SpedPage() {
               </div>
             </CardHeader>
             <CardContent>
-              <div className="bg-slate-900 text-emerald-400 p-4 rounded-lg font-mono text-xs overflow-x-auto max-h-[500px] border border-slate-800">
-                <pre>{arquivoSpedTxt}</pre>
-              </div>
+              <VisualizadorSped arquivoSpedTxt={arquivoSpedTxt} codigosCatalogo={codigosCatalogo} />
             </CardContent>
           </Card>
         </TabsContent>
